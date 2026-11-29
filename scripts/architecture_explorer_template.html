@@ -227,9 +227,17 @@
     background-image: radial-gradient(var(--dot) 1px, transparent 1px);
     background-size: 18px 18px;
     cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
   }
   main.canvas-wrap:active { cursor: grabbing; }
-  svg#dag { width: 100%; height: 100%; display: block; }
+  svg#dag {
+    width: 100%;
+    height: 100%;
+    display: block;
+    user-select: none;
+    -webkit-user-select: none;
+  }
 
   .canvas-banner {
     position: absolute;
@@ -572,7 +580,7 @@
       <span><i class="dot-badge" style="background:var(--accent)"></i> Selected</span>
       <span><i class="dot-badge" style="background:var(--upstream)"></i> Upstream (+node)</span>
       <span><i class="dot-badge" style="background:var(--downstream)"></i> Downstream (node+)</span>
-      <span>Drag nodes to arrange • Drag canvas to pan • Scroll to zoom</span>
+      <span>Drag nodes • Double-click to inspect • Right-click to step out • Scroll to zoom</span>
     </div>
   </main>
 
@@ -925,6 +933,18 @@ function renderGraph(nodes, edges, fitAfter) {
       }
       selectNode(n.id, { record: true, fit: false });
     };
+    g.ondblclick = (ev) => {
+      ev.stopPropagation();
+      if (n.drilldown) {
+        switchView(n.drilldown);
+      } else {
+        state.selectedId = n.id;
+        state.lineageMode = "lineage";
+        updateModeButtons();
+        recordNavigation(state.viewId, state.selectedId);
+        renderAll(true);
+      }
+    };
 
     const rect = document.createElementNS(svgNS, "rect");
     rect.setAttribute("class", "node-rect");
@@ -1255,6 +1275,24 @@ document.getElementById("histFwd").onclick = () => {
 
 document.getElementById("stepPrev").onclick = () => stepPipeline(-1);
 document.getElementById("stepNext").onclick = () => stepPipeline(1);
+
+canvasWrap.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  if (state.lineageMode !== "all") {
+    state.lineageMode = "all";
+    updateModeButtons();
+    renderAll(true);
+    return;
+  }
+  if (state.viewId !== "production") {
+    switchView("production");
+    return;
+  }
+  if (state.selectedId !== null) {
+    state.selectedId = null;
+    renderAll(false);
+  }
+});
 
 canvasWrap.addEventListener("wheel", (e) => {
   e.preventDefault();
