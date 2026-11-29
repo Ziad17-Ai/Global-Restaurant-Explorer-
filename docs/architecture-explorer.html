@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>EatoSphere — Interactive Architecture DAG</title>
+<title>EatoSphere — Interactive Architecture DAG (Directed Acyclic Graph)</title>
 <style>
   :root {
     --bg: #f8f7f4;
@@ -125,7 +125,10 @@
     padding: 5px 10px;
     border-radius: 6px;
     font-size: 12px;
+    text-decoration: none;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
   }
   .btn:hover { border-color: var(--accent); color: var(--accent); }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -497,7 +500,7 @@
   <div class="brand">
     <div class="brand-mark">ES</div>
     <div>
-      <h1>EatoSphere — Interactive Architecture DAG</h1>
+      <h1>EatoSphere — Architecture DAG (Directed Acyclic Graph)</h1>
       <div class="sub" id="repoStats">Loading repository graph...</div>
     </div>
   </div>
@@ -513,6 +516,7 @@
       <button class="btn" id="stepNext" title="Next node in pipeline order">Next ▶</button>
     </div>
     <span class="nav-divider"></span>
+    <a class="btn" href="architecture-glossary.html" title="Open full glossary of terms, acronyms, and services">Glossary</a>
     <button class="btn" id="themeToggle" title="Toggle light/dark theme">Dark Mode</button>
   </div>
 </header>
@@ -586,11 +590,12 @@
 
 <script>
 const GRAPH_DATA = {
-  "generated_at": "2026-11-29 04:19 UTC",
+  "generated_at": "2026-11-29 04:24 UTC",
   "stats": {
     "docker_images": 3,
     "python_modules": 65,
-    "sql_entities": 16
+    "sql_entities": 16,
+    "glossary_entries": 34
   },
   "views": [
     {
@@ -601,22 +606,22 @@ const GRAPH_DATA = {
         {
           "id": "cicd_acr",
           "label": "GitHub Actions + ACR",
-          "subtitle": "OIDC Build & Push",
+          "subtitle": "OIDC (OpenID Connect) Build & Push",
           "kind": "infra",
-          "group": "CI/CD & Registry",
+          "group": "CI/CD (Continuous Integration / Deployment)",
           "col": 0,
-          "summary": "Builds all 3 linux/amd64 Docker images via passwordless Azure OIDC, pushes them to Azure Container Registry (:<sha> and :latest), and rolls out the Container Apps and Scheduled Job.",
+          "summary": "Builds all 3 linux/amd64 Docker images via passwordless Azure OIDC (OpenID Connect), pushes them to ACR (Azure Container Registry) as :<sha> and :latest, and rolls out the ACA (Azure Container Apps) services and Scheduled Job.",
           "inputs": [
             "Git push to main",
             "pipeline/Dockerfile",
             "web/*/Dockerfile"
           ],
           "outputs": [
-            "3 immutable Docker images in ACR"
+            "3 immutable Docker images in ACR (Azure Container Registry)"
           ],
           "rules": [
-            "CI gate (ruff, mypy, pytest) runs on every PR with zero secrets.",
-            "OIDC federated credentials \u2014 no long-lived Azure client secrets."
+            "CI (Continuous Integration) gate (ruff, mypy, pytest) runs on every PR (Pull Request) with zero secrets.",
+            "OIDC (OpenID Connect) federated credentials \u2014 no long-lived Azure client secrets."
           ],
           "files": [
             {
@@ -632,19 +637,19 @@ const GRAPH_DATA = {
         {
           "id": "kaggle_api",
           "label": "Kaggle Dataset API",
-          "subtitle": "Upstream Zomato CSV",
+          "subtitle": "Upstream Zomato CSV (Comma-Separated Values)",
           "kind": "external",
           "group": "External Sources",
           "col": 0,
-          "summary": "Programmatic source for the Zomato global restaurant dataset. Checked weekly for version metadata and SHA-256 changes before downloading.",
+          "summary": "Programmatic API (Application Programming Interface) source for the Zomato global restaurant dataset. Checked weekly for version metadata and SHA-256 (Secure Hash Algorithm 256-bit) changes before downloading.",
           "inputs": [
-            "KAGGLE_USERNAME + KAGGLE_KEY (Key Vault / .env)"
+            "KAGGLE_USERNAME + KAGGLE_KEY (Azure Key Vault / .env)"
           ],
           "outputs": [
-            "Raw zomato.csv (latin-1 encoded)"
+            "Raw zomato.csv (Comma-Separated Values, latin-1 encoded)"
           ],
           "rules": [
-            "Never manually downloaded; skipped if checksum is unchanged."
+            "Never manually downloaded; skipped if SHA-256 checksum is unchanged."
           ],
           "files": [
             {
@@ -678,21 +683,21 @@ const GRAPH_DATA = {
           "col": 1,
           "drilldown": "etl_sql",
           "drilldownLabel": "Open ETL & SQL Lineage \u2192",
-          "summary": "Independent batch container (job-eatosphere-etl) running weekly in Azure Container Apps (or Airflow locally). Ingests raw CSV into Bronze, enforces the 15% quarantine gate, upserts Silver MySQL tables, and rebuilds Gold views & spatial points.",
+          "summary": "Independent ETL (Extract, Transform, Load) batch container (job-eatosphere-etl) running weekly as an ACA (Azure Container Apps) Scheduled Job (or Apache Airflow locally). Ingests raw CSV into Bronze, enforces the 15% quarantine gate, upserts Silver MySQL tables, and rebuilds Gold views & spatial points.",
           "inputs": [
-            "Kaggle API CSV",
+            "Kaggle API CSV (Comma-Separated Values)",
             "config/settings.toml & config/cuisine_map.csv",
-            "MYSQL_PIPELINE_USER (write credentials)"
+            "MYSQL_PIPELINE_USER \u2014 RW (Read-Write) credentials"
           ],
           "outputs": [
             "Append-only Bronze files",
             "Silver MySQL upserts & quarantine audit rows",
-            "Gold views + gold_map_points (SRID 4326)"
+            "Gold views + gold_map_points (SRID 4326 \u2014 WGS 84)"
           ],
           "rules": [
             "MUST NOT import fastapi, streamlit, sqlalchemy, or web.*.",
             "Aborts Silver/Gold promotion if rejected_records / read > 15%.",
-            "Runs as UID 50000:0 to match local Airflow container permissions."
+            "Runs as UID (User Identifier) 50000:0 to match local Airflow."
           ],
           "dockerfile": {
             "exists": true,
@@ -973,12 +978,12 @@ const GRAPH_DATA = {
           "kind": "storage",
           "group": "Shared Data Layer",
           "col": 2,
-          "summary": "Immutable raw landing zone storing timestamped ingestion batches at <source>/<yyyy-mm-dd>/<batch_id>/<file>. Falls back to local data/bronze/ when running offline.",
+          "summary": "Immutable Bronze landing zone storing timestamped ingestion batches at <source>/<yyyy-mm-dd>/<batch_id>/<file>. Falls back to local data/bronze/ when running offline.",
           "inputs": [
-            "Raw CSV bytes + SHA-256 checksum from ETL Pipeline"
+            "Raw CSV bytes + SHA-256 (Secure Hash Algorithm 256-bit) checksum"
           ],
           "outputs": [
-            "Auditable raw snapshots for replay/debugging"
+            "Auditable raw snapshots for replay and debugging"
           ],
           "rules": [
             "Append-only \u2014 never overwrite historical Bronze batches."
@@ -1006,28 +1011,28 @@ const GRAPH_DATA = {
         {
           "id": "mysql_db",
           "label": "Azure MySQL 8.0",
-          "subtitle": "Silver Tables + Gold Views & Spatial",
+          "subtitle": "Silver Tables + Gold SQL Views & Spatial",
           "kind": "database",
           "group": "Shared Data Layer",
           "col": 2,
           "drilldown": "etl_sql",
-          "drilldownLabel": "Inspect SQL Table/View DAG \u2192",
-          "summary": "Central relational store (InnoDB, utf8mb4) holding 4 operational tables, 6 normalized Silver tables, 1 Gold spatial table (SPATIAL INDEX on POINT SRID 4326), and 5 Gold views.",
+          "drilldownLabel": "Inspect SQL Table & View DAG \u2192",
+          "summary": "Central SQL (Structured Query Language) relational store (InnoDB, utf8mb4) holding 4 operational tables, 6 normalized Silver tables, 1 Gold spatial table (SPATIAL INDEX on POINT SRID 4326 \u2014 WGS 84), and 5 Gold views.",
           "inputs": [
-            "Write user: MYSQL_PIPELINE_USER (ETL only)"
+            "RW (Read-Write) user: MYSQL_PIPELINE_USER (ETL only)"
           ],
           "outputs": [
-            "Read-only user: MYSQL_APP_USER (FastAPI only)"
+            "RO (Read-Only) user: MYSQL_APP_USER (FastAPI only)"
           ],
           "rules": [
-            "Verified TLS enforced when MYSQL_TLS_ENABLED=TRUE.",
+            "Verified TLS (Transport Layer Security) enforced when MYSQL_TLS_ENABLED=TRUE.",
             "Rebuildable numbered scripts in sql/ (no ALTER migrations).",
             "Zero direct access from Streamlit \u2014 Backend reads only."
           ],
           "files": [
             {
               "path": "sql/000_reset.sql",
-              "summary": "Drops Gold views, Silver tables, and operational tables in FK-safe order."
+              "summary": "Drops Gold views, Silver tables, and operational tables in FK (Foreign Key)-safe order."
             },
             {
               "path": "sql/001_create_tables.sql",
@@ -1042,16 +1047,16 @@ const GRAPH_DATA = {
         {
           "id": "hf_inference",
           "label": "Hugging Face Inference",
-          "subtitle": "Optional Cloud LLM (Qwen3-32B)",
+          "subtitle": "Optional LLM (Large Language Model)",
           "kind": "external",
           "group": "External Sources",
           "col": 2,
-          "summary": "Optional Tier-1 natural-language parser via HF Inference (temperature=0, 5s timeout, 256 max tokens). Grounded with live DB vocabulary and automatically falls back to local ONNX.",
+          "summary": "Optional Tier-1 NLP (Natural Language Processing) parser backed by an LLM (Large Language Model \u2014 Qwen3-32B) via Hugging Face Inference Providers (temperature=0, 5s timeout, 256 max tokens). Grounded with live DB vocabulary and falls back to local ONNX.",
           "inputs": [
             "Grounded system prompt + user query (<=500 chars)"
           ],
           "outputs": [
-            "Constrained SearchParams JSON (never SQL)"
+            "Constrained SearchParams JSON (JavaScript Object Notation) \u2014 never SQL"
           ],
           "rules": [
             "Never generates SQL; strict Pydantic extra='forbid' validation."
@@ -1087,14 +1092,14 @@ const GRAPH_DATA = {
           "col": 3,
           "drilldown": "nl_search",
           "drilldownLabel": "Open NL Search & API Flow \u2192",
-          "summary": "Independent 3-tier REST API container (ca-eatosphere-backend: Routers -> Services -> Repositories). Pre-bakes the local all-MiniLM-L6-v2 ONNX model into the image for $0 semantic search.",
+          "summary": "Independent 3-tier REST (Representational State Transfer) API container (ca-eatosphere-backend: Routers -> Services -> Repositories). Pre-bakes the local all-MiniLM-L6-v2 ONNX (Open Neural Network Exchange) embedding model for $0 search.",
           "inputs": [
-            "HTTP requests on :8000 (/api/*)",
-            "MYSQL_APP_USER (read-only)",
+            "HTTP (Hypertext Transfer Protocol) requests on :8000 (/api/*)",
+            "MYSQL_APP_USER \u2014 RO (Read-Only)",
             "Pre-baked ONNX model + optional HF_API_KEY"
           ],
           "outputs": [
-            "Typed Pydantic JSON responses (search, map, meta, pipeline)"
+            "Typed Pydantic JSON (JavaScript Object Notation) responses"
           ],
           "rules": [
             "SQL lives ONLY in repositories/ (no pymysql in routers/services).",
@@ -1533,10 +1538,10 @@ const GRAPH_DATA = {
           "group": "3 Production Docker Images",
           "col": 4,
           "drilldown": "code_ast",
-          "drilldownLabel": "Open Code Import DAG \u2192",
-          "summary": "Independent presentation container (ca-eatosphere-streamlit) serving 7 pages in the Editorial Paper & Ink theme. Holds zero DB credentials and talks only to FastAPI via api_client.py.",
+          "drilldownLabel": "Open Code AST Import DAG \u2192",
+          "summary": "Independent UI (User Interface) container (ca-eatosphere-streamlit) serving 7 pages in the Editorial Paper & Ink theme. Holds zero database credentials and talks only to FastAPI over HTTP via api_client.py.",
           "inputs": [
-            "STREAMLIT_BACKEND_URL (HTTP to FastAPI :8000)",
+            "STREAMLIT_BACKEND_URL \u2014 HTTP to FastAPI :8000",
             "Browser user interactions on :8501"
           ],
           "outputs": [
@@ -1808,10 +1813,10 @@ const GRAPH_DATA = {
           "col": 5,
           "summary": "Diners, analysts, and stakeholders exploring global restaurants, interactive maps, natural-language search, destination profiles, and pipeline freshness telemetry.",
           "inputs": [
-            "HTTPS to Azure Container Apps Ingress (:8501)"
+            "HTTPS (Hypertext Transfer Protocol Secure) to ACA Ingress (:8501)"
           ],
           "outputs": [
-            "Structured filters, map clicks, and NL prompts"
+            "Structured filters, map clicks, and natural-language prompts"
           ],
           "rules": [
             "Every map/chart is paired with an accessible table equivalent."
@@ -1875,8 +1880,8 @@ const GRAPH_DATA = {
     },
     {
       "id": "etl_sql",
-      "title": "ETL & SQL Lineage (dbt-style)",
-      "description": "Auto-synced data lineage from Kaggle ingestion through the 15% quality gate into Silver normalized tables and Gold views & spatial index.",
+      "title": "ETL & SQL Lineage",
+      "description": "Auto-synced ETL (Extract, Transform, Load) and SQL (Structured Query Language) lineage from Kaggle ingestion through the 15% quality gate into Silver normalized tables and Gold views & spatial index.",
       "nodes": [
         {
           "id": "etl_extract",
@@ -3612,7 +3617,7 @@ const GRAPH_DATA = {
     {
       "id": "nl_search",
       "title": "NL Search & API Flow",
-      "description": "How a natural-language prompt moves from Streamlit through constrained LLM / local ONNX vector classification into safe parameterized SQL.",
+      "description": "How a natural-language prompt moves from Streamlit through constrained LLM (Large Language Model) / local ONNX (Open Neural Network Exchange) vector classification into safe parameterized SQL (Structured Query Language).",
       "nodes": [
         {
           "id": "nl_ui",
@@ -4031,7 +4036,7 @@ const GRAPH_DATA = {
     {
       "id": "code_ast",
       "title": "Code Module DAG (Live AST)",
-      "description": "100% auto-generated from Python AST imports across pipeline/, web/backend/, and web/streamlit/. Filter by Docker image to inspect exact file dependencies and verify zero cross-image coupling.",
+      "description": "Auto-generated from Python AST (Abstract Syntax Tree) imports across pipeline/, web/backend/, and web/streamlit/. Filter by Docker image to inspect exact file dependencies and verify zero cross-image coupling.",
       "nodes": [
         {
           "id": "mod_pipeline.constants",
@@ -9647,23 +9652,23 @@ const GRAPH_DATA = {
 
 const KIND_STYLE = {
   docker:         { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "Docker Image" },
-  infra:          { color: "var(--sql-op)",     bg: "var(--sql-op-bg)",     label: "CI/CD & Infra" },
-  external:       { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "External" },
+  infra:          { color: "var(--sql-op)",     bg: "var(--sql-op-bg)",     label: "CI/CD (Continuous Integration / Deployment)" },
+  external:       { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "External Service" },
   storage:        { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "Bronze Storage" },
-  database:       { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "MySQL 8.0" },
-  etl:            { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "ETL Stage" },
+  database:       { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "MySQL 8.0 Database" },
+  etl:            { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "ETL (Extract, Transform, Load) Stage" },
   operational:    { color: "var(--sql-op)",     bg: "var(--sql-op-bg)",     label: "Operational Table" },
   silver:         { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "Silver Table" },
   gold_table:     { color: "var(--sql-gold)",   bg: "var(--sql-gold-bg)",   label: "Gold Spatial Table" },
-  gold_view:      { color: "var(--sql-gold)",   bg: "var(--sql-gold-bg)",   label: "Gold View" },
-  ui:             { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "Streamlit UI" },
+  gold_view:      { color: "var(--sql-gold)",   bg: "var(--sql-gold-bg)",   label: "Gold SQL View" },
+  ui:             { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "Streamlit UI (User Interface)" },
   api:            { color: "var(--accent)",     bg: "var(--accent-soft)",   label: "FastAPI Router" },
   service:        { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "Service Layer" },
-  nlp:            { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "NLP / Vector Engine" },
-  repo:           { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "Repository (SQL)" },
-  code_pipeline:  { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "pipeline/" },
-  code_backend:   { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "web/backend/" },
-  code_streamlit: { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "web/streamlit/" },
+  nlp:            { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "NLP (Natural Language Processing) Engine" },
+  repo:           { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "Repository — SQL (Structured Query Language)" },
+  code_pipeline:  { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "pipeline/ Module" },
+  code_backend:   { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "web/backend/ Module" },
+  code_streamlit: { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "web/streamlit/ Module" },
 };
 
 const state = {
@@ -10047,11 +10052,13 @@ function applyTransform() {
 function renderSchemaTag(tag) {
   const t = tag.trim();
   let cls = "schema-tag";
-  if (t === "PK") cls += " pk";
-  else if (t.startsWith("FK")) cls += " fk";
-  else if (t === "SPATIAL") cls += " spatial";
-  else if (t === "AGG") cls += " agg";
-  return `<span class="${cls}">${escapeHtml(t)}</span>`;
+  let title = t;
+  if (t === "PK") { cls += " pk"; title = "Primary Key"; }
+  else if (t.startsWith("FK")) { cls += " fk"; title = "Foreign Key"; }
+  else if (t === "SPATIAL") { cls += " spatial"; title = "Spatial Index (SRID 4326)"; }
+  else if (t === "AGG") { cls += " agg"; title = "SQL Aggregation Function"; }
+  else if (t === "AUTO_INC") { title = "Auto-Increment"; }
+  return `<span class="${cls}" title="${escapeHtml(title)}">${escapeHtml(t)}</span>`;
 }
 
 function renderInspector(nodes, edges) {
@@ -10363,7 +10370,7 @@ document.getElementById("themeToggle").onclick = () => {
 };
 
 document.getElementById("repoStats").textContent =
-  `3 Docker Images • ${GRAPH_DATA.stats.python_modules} Python Modules • ${GRAPH_DATA.stats.sql_entities} SQL Tables & Views`;
+  `3 Docker Images • ${GRAPH_DATA.stats.python_modules} Python Modules • ${GRAPH_DATA.stats.sql_entities} SQL (Structured Query Language) Tables & Views`;
 document.getElementById("syncMeta").textContent =
   `Synced from repo at ${GRAPH_DATA.generated_at}`;
 

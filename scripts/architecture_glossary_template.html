@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EatoSphere — Architecture Glossary</title>
+<style>
+  :root {
+    --bg: #f8f7f4;
+    --surface: #ffffff;
+    --surface-2: #f1efe9;
+    --border: #e2ded5;
+    --text: #1c1917;
+    --text-muted: #57534e;
+    --accent: #0f766e;
+    --accent-soft: #ccfbf1;
+    --docker: #0369a1;
+    --docker-bg: #e0f2fe;
+    --etl: #047857;
+    --etl-bg: #d1fae5;
+    --nlp: #be185d;
+    --nlp-bg: #fce7f3;
+    --sql-silver: #7c3aed;
+    --sql-silver-bg: #ede9fe;
+    --shadow: 0 2px 8px rgba(28, 25, 23, 0.06);
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  [data-theme="dark"] {
+    --bg: #111317;
+    --surface: #181c22;
+    --surface-2: #222730;
+    --border: #2e3440;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --accent: #2dd4bf;
+    --accent-soft: #134e4a;
+    --docker: #38bdf8;
+    --docker-bg: #0c4a6e;
+    --etl: #34d399;
+    --etl-bg: #064e3b;
+    --nlp: #f472b6;
+    --nlp-bg: #500724;
+    --sql-silver: #a78bfa;
+    --sql-silver-bg: #2e1065;
+    --shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--accent); color: #fff;
+    display: grid; place-items: center;
+    font-weight: 700; font-size: 14px;
+  }
+  .brand h1 { font-size: 16px; font-weight: 700; }
+  .brand .sub { font-size: 11.5px; color: var(--text-muted); }
+
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary:hover { opacity: 0.92; color: #fff; }
+
+  main {
+    max-width: 1120px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 24px 20px 48px;
+    flex: 1;
+  }
+  .controls {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: var(--shadow);
+  }
+  .search-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .search-input {
+    flex: 1;
+    min-width: 220px;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .count-label { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono); }
+
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 12px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .pill:hover { border-color: var(--accent); color: var(--text); }
+  .pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .term {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .cat-badge {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .full-name { font-size: 13px; font-weight: 600; color: var(--text); }
+  .desc { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; }
+  .usage {
+    margin-top: 4px;
+    padding-top: 7px;
+    border-top: 1px dashed var(--border);
+    font-size: 11.5px;
+    color: var(--text);
+    line-height: 1.45;
+  }
+  .usage strong { color: var(--text-muted); font-size: 10.5px; text-transform: uppercase; }
+  .empty {
+    text-align: center;
+    padding: 40px 16px;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+  footer {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 8px 20px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  code { font-family: var(--font-mono); font-size: 11px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">ES</div>
+    <div>
+      <h1>EatoSphere — Glossary of Terms, Acronyms &amp; Services</h1>
+      <div class="sub">Reference index for architecture abbreviations, data layers, and cloud services</div>
+    </div>
+  </div>
+  <div class="actions">
+    <a class="btn primary" href="architecture-explorer.html">← Architecture DAG (Directed Acyclic Graph)</a>
+    <button class="btn" id="themeToggle">Dark Mode</button>
+  </div>
+</header>
+
+<main>
+  <div class="controls">
+    <div class="search-row">
+      <input class="search-input" id="searchBox" type="search" placeholder="Search acronym, full name, service, or definition..." />
+      <span class="count-label" id="countLabel"></span>
+    </div>
+    <div class="pills" id="categoryPills"></div>
+  </div>
+  <div class="grid" id="glossaryGrid"></div>
+</main>
+
+<footer>
+  <span id="syncMeta">Synced from repository</span>
+  <span>Re-sync via <code>python scripts/generate_architecture_dag.py</code></span>
+</footer>
+
+<script>
+const GLOSSARY_DATA = __GLOSSARY_DATA_JSON__;
+
+const CAT_COLORS = {
+  "Cloud & Deployment":    { color: "var(--docker)",     bg: "var(--docker-bg)" },
+  "Data & SQL":            { color: "var(--etl)",        bg: "var(--etl-bg)" },
+  "Backend, API & NLP":    { color: "var(--nlp)",        bg: "var(--nlp-bg)" },
+  "Frontend & Quality":    { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)" },
+};
+
+const state = { category: "All", search: "" };
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderCategories() {
+  const cats = ["All", ...new Set(GLOSSARY_DATA.entries.map(e => e.category))];
+  const el = document.getElementById("categoryPills");
+  el.innerHTML = "";
+  for (const cat of cats) {
+    const btn = document.createElement("button");
+    btn.className = "pill" + (cat === state.category ? " active" : "");
+    btn.textContent = cat;
+    btn.onclick = () => {
+      state.category = cat;
+      renderCategories();
+      renderCards();
+    };
+    el.appendChild(btn);
+  }
+}
+
+function renderCards() {
+  const q = state.search.trim().toLowerCase();
+  const filtered = GLOSSARY_DATA.entries.filter(e => {
+    if (state.category !== "All" && e.category !== state.category) return false;
+    if (!q) return true;
+    const hay = `${e.term} ${e.full_name} ${e.category} ${e.definition} ${e.project_usage}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  document.getElementById("countLabel").textContent =
+    `${filtered.length} of ${GLOSSARY_DATA.entries.length} entries`;
+
+  const grid = document.getElementById("glossaryGrid");
+  if (!filtered.length) {
+    grid.innerHTML = `<div class="empty">No matching terms found. Try clearing the search or category filter.</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(e => {
+    const c = CAT_COLORS[e.category] || CAT_COLORS["Cloud & Deployment"];
+    return `
+      <article class="card">
+        <div class="card-top">
+          <div class="term">${escapeHtml(e.term)}</div>
+          <span class="cat-badge" style="color:${c.color};background:${c.bg}">${escapeHtml(e.category)}</span>
+        </div>
+        <div class="full-name">${escapeHtml(e.full_name)}</div>
+        <p class="desc">${escapeHtml(e.definition)}</p>
+        <div class="usage"><strong>In EatoSphere:</strong> ${escapeHtml(e.project_usage)}</div>
+      </article>
+    `;
+  }).join("");
+}
+
+document.getElementById("searchBox").addEventListener("input", (e) => {
+  state.search = e.target.value;
+  renderCards();
+});
+
+document.getElementById("themeToggle").onclick = () => {
+  const root = document.documentElement;
+  const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  root.setAttribute("data-theme", next);
+  document.getElementById("themeToggle").textContent = next === "dark" ? "Light Mode" : "Dark Mode";
+};
+
+document.getElementById("syncMeta").textContent =
+  `Synced from repository at ${GLOSSARY_DATA.generated_at}`;
+
+renderCategories();
+renderCards();
+</script>
+</body>
+</html>

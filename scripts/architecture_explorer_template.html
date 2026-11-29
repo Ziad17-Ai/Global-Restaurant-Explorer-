@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>EatoSphere — Interactive Architecture DAG</title>
+<title>EatoSphere — Interactive Architecture DAG (Directed Acyclic Graph)</title>
 <style>
   :root {
     --bg: #f8f7f4;
@@ -125,7 +125,10 @@
     padding: 5px 10px;
     border-radius: 6px;
     font-size: 12px;
+    text-decoration: none;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
   }
   .btn:hover { border-color: var(--accent); color: var(--accent); }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -497,7 +500,7 @@
   <div class="brand">
     <div class="brand-mark">ES</div>
     <div>
-      <h1>EatoSphere — Interactive Architecture DAG</h1>
+      <h1>EatoSphere — Architecture DAG (Directed Acyclic Graph)</h1>
       <div class="sub" id="repoStats">Loading repository graph...</div>
     </div>
   </div>
@@ -513,6 +516,7 @@
       <button class="btn" id="stepNext" title="Next node in pipeline order">Next ▶</button>
     </div>
     <span class="nav-divider"></span>
+    <a class="btn" href="architecture-glossary.html" title="Open full glossary of terms, acronyms, and services">Glossary</a>
     <button class="btn" id="themeToggle" title="Toggle light/dark theme">Dark Mode</button>
   </div>
 </header>
@@ -589,23 +593,23 @@ const GRAPH_DATA = __GRAPH_DATA_JSON__;
 
 const KIND_STYLE = {
   docker:         { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "Docker Image" },
-  infra:          { color: "var(--sql-op)",     bg: "var(--sql-op-bg)",     label: "CI/CD & Infra" },
-  external:       { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "External" },
+  infra:          { color: "var(--sql-op)",     bg: "var(--sql-op-bg)",     label: "CI/CD (Continuous Integration / Deployment)" },
+  external:       { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "External Service" },
   storage:        { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "Bronze Storage" },
-  database:       { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "MySQL 8.0" },
-  etl:            { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "ETL Stage" },
+  database:       { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "MySQL 8.0 Database" },
+  etl:            { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "ETL (Extract, Transform, Load) Stage" },
   operational:    { color: "var(--sql-op)",     bg: "var(--sql-op-bg)",     label: "Operational Table" },
   silver:         { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "Silver Table" },
   gold_table:     { color: "var(--sql-gold)",   bg: "var(--sql-gold-bg)",   label: "Gold Spatial Table" },
-  gold_view:      { color: "var(--sql-gold)",   bg: "var(--sql-gold-bg)",   label: "Gold View" },
-  ui:             { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "Streamlit UI" },
+  gold_view:      { color: "var(--sql-gold)",   bg: "var(--sql-gold-bg)",   label: "Gold SQL View" },
+  ui:             { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "Streamlit UI (User Interface)" },
   api:            { color: "var(--accent)",     bg: "var(--accent-soft)",   label: "FastAPI Router" },
   service:        { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "Service Layer" },
-  nlp:            { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "NLP / Vector Engine" },
-  repo:           { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "Repository (SQL)" },
-  code_pipeline:  { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "pipeline/" },
-  code_backend:   { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "web/backend/" },
-  code_streamlit: { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "web/streamlit/" },
+  nlp:            { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "NLP (Natural Language Processing) Engine" },
+  repo:           { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "Repository — SQL (Structured Query Language)" },
+  code_pipeline:  { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "pipeline/ Module" },
+  code_backend:   { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "web/backend/ Module" },
+  code_streamlit: { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "web/streamlit/ Module" },
 };
 
 const state = {
@@ -989,11 +993,13 @@ function applyTransform() {
 function renderSchemaTag(tag) {
   const t = tag.trim();
   let cls = "schema-tag";
-  if (t === "PK") cls += " pk";
-  else if (t.startsWith("FK")) cls += " fk";
-  else if (t === "SPATIAL") cls += " spatial";
-  else if (t === "AGG") cls += " agg";
-  return `<span class="${cls}">${escapeHtml(t)}</span>`;
+  let title = t;
+  if (t === "PK") { cls += " pk"; title = "Primary Key"; }
+  else if (t.startsWith("FK")) { cls += " fk"; title = "Foreign Key"; }
+  else if (t === "SPATIAL") { cls += " spatial"; title = "Spatial Index (SRID 4326)"; }
+  else if (t === "AGG") { cls += " agg"; title = "SQL Aggregation Function"; }
+  else if (t === "AUTO_INC") { title = "Auto-Increment"; }
+  return `<span class="${cls}" title="${escapeHtml(title)}">${escapeHtml(t)}</span>`;
 }
 
 function renderInspector(nodes, edges) {
@@ -1305,7 +1311,7 @@ document.getElementById("themeToggle").onclick = () => {
 };
 
 document.getElementById("repoStats").textContent =
-  `3 Docker Images • ${GRAPH_DATA.stats.python_modules} Python Modules • ${GRAPH_DATA.stats.sql_entities} SQL Tables & Views`;
+  `3 Docker Images • ${GRAPH_DATA.stats.python_modules} Python Modules • ${GRAPH_DATA.stats.sql_entities} SQL (Structured Query Language) Tables & Views`;
 document.getElementById("syncMeta").textContent =
   `Synced from repo at ${GRAPH_DATA.generated_at}`;
 

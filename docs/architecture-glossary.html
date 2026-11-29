@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EatoSphere — Architecture Glossary</title>
+<style>
+  :root {
+    --bg: #f8f7f4;
+    --surface: #ffffff;
+    --surface-2: #f1efe9;
+    --border: #e2ded5;
+    --text: #1c1917;
+    --text-muted: #57534e;
+    --accent: #0f766e;
+    --accent-soft: #ccfbf1;
+    --docker: #0369a1;
+    --docker-bg: #e0f2fe;
+    --etl: #047857;
+    --etl-bg: #d1fae5;
+    --nlp: #be185d;
+    --nlp-bg: #fce7f3;
+    --sql-silver: #7c3aed;
+    --sql-silver-bg: #ede9fe;
+    --shadow: 0 2px 8px rgba(28, 25, 23, 0.06);
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  [data-theme="dark"] {
+    --bg: #111317;
+    --surface: #181c22;
+    --surface-2: #222730;
+    --border: #2e3440;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --accent: #2dd4bf;
+    --accent-soft: #134e4a;
+    --docker: #38bdf8;
+    --docker-bg: #0c4a6e;
+    --etl: #34d399;
+    --etl-bg: #064e3b;
+    --nlp: #f472b6;
+    --nlp-bg: #500724;
+    --sql-silver: #a78bfa;
+    --sql-silver-bg: #2e1065;
+    --shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--accent); color: #fff;
+    display: grid; place-items: center;
+    font-weight: 700; font-size: 14px;
+  }
+  .brand h1 { font-size: 16px; font-weight: 700; }
+  .brand .sub { font-size: 11.5px; color: var(--text-muted); }
+
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary:hover { opacity: 0.92; color: #fff; }
+
+  main {
+    max-width: 1120px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 24px 20px 48px;
+    flex: 1;
+  }
+  .controls {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: var(--shadow);
+  }
+  .search-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .search-input {
+    flex: 1;
+    min-width: 220px;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .count-label { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono); }
+
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 12px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .pill:hover { border-color: var(--accent); color: var(--text); }
+  .pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .term {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .cat-badge {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .full-name { font-size: 13px; font-weight: 600; color: var(--text); }
+  .desc { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; }
+  .usage {
+    margin-top: 4px;
+    padding-top: 7px;
+    border-top: 1px dashed var(--border);
+    font-size: 11.5px;
+    color: var(--text);
+    line-height: 1.45;
+  }
+  .usage strong { color: var(--text-muted); font-size: 10.5px; text-transform: uppercase; }
+  .empty {
+    text-align: center;
+    padding: 40px 16px;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+  footer {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 8px 20px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  code { font-family: var(--font-mono); font-size: 11px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">ES</div>
+    <div>
+      <h1>EatoSphere — Glossary of Terms, Acronyms &amp; Services</h1>
+      <div class="sub">Reference index for architecture abbreviations, data layers, and cloud services</div>
+    </div>
+  </div>
+  <div class="actions">
+    <a class="btn primary" href="architecture-explorer.html">← Architecture DAG (Directed Acyclic Graph)</a>
+    <button class="btn" id="themeToggle">Dark Mode</button>
+  </div>
+</header>
+
+<main>
+  <div class="controls">
+    <div class="search-row">
+      <input class="search-input" id="searchBox" type="search" placeholder="Search acronym, full name, service, or definition..." />
+      <span class="count-label" id="countLabel"></span>
+    </div>
+    <div class="pills" id="categoryPills"></div>
+  </div>
+  <div class="grid" id="glossaryGrid"></div>
+</main>
+
+<footer>
+  <span id="syncMeta">Synced from repository</span>
+  <span>Re-sync via <code>python scripts/generate_architecture_dag.py</code></span>
+</footer>
+
+<script>
+const GLOSSARY_DATA = {
+  "generated_at": "2026-11-29 04:24 UTC",
+  "entries": [
+    {
+      "term": "DAG",
+      "full_name": "Directed Acyclic Graph",
+      "category": "Data & SQL",
+      "definition": "A graph of nodes connected by one-way arrows with zero circular loops, ensuring deterministic execution order and clean layering.",
+      "project_usage": "Models our end-to-end production topology, SQL table-to-view lineage, Apache Airflow pipeline tasks, and Python module imports."
+    },
+    {
+      "term": "ACA",
+      "full_name": "Azure Container Apps",
+      "category": "Cloud & Deployment",
+      "definition": "Microsoft Azure's serverless container platform supporting HTTP services and scheduled batch jobs with automatic scaling.",
+      "project_usage": "Hosts the FastAPI backend (ca-eatosphere-backend), Streamlit UI (ca-eatosphere-streamlit), and weekly ETL job (job-eatosphere-etl)."
+    },
+    {
+      "term": "ACR",
+      "full_name": "Azure Container Registry",
+      "category": "Cloud & Deployment",
+      "definition": "Private Docker container image registry hosted on Microsoft Azure.",
+      "project_usage": "Stores the 3 immutable linux/amd64 production images (pipeline, backend, streamlit) tagged by Git SHA and :latest."
+    },
+    {
+      "term": "OIDC",
+      "full_name": "OpenID Connect",
+      "category": "Cloud & Deployment",
+      "definition": "An identity authentication protocol allowing short-lived federated tokens instead of static long-lived passwords or keys.",
+      "project_usage": "Used by .github/workflows/build-push-acr.yml so GitHub Actions authenticates to Azure without storing client secrets."
+    },
+    {
+      "term": "CI/CD",
+      "full_name": "Continuous Integration / Continuous Deployment",
+      "category": "Cloud & Deployment",
+      "definition": "Automated workflows that test every code change (CI) and build and roll out production artifacts automatically (CD).",
+      "project_usage": "ci.yml runs ruff, mypy, and pytest on PRs; build-push-acr.yml builds images to ACR and updates Azure Container Apps on main."
+    },
+    {
+      "term": "TLS",
+      "full_name": "Transport Layer Security",
+      "category": "Cloud & Deployment",
+      "definition": "Cryptographic protocol encrypting network traffic and verifying server certificates between clients and servers.",
+      "project_usage": "Enforced via ssl.create_default_context() for PyMySQL connections to Azure MySQL whenever MYSQL_TLS_ENABLED=TRUE."
+    },
+    {
+      "term": "UID",
+      "full_name": "User Identifier (Linux/Container)",
+      "category": "Cloud & Deployment",
+      "definition": "Numeric operating-system user ID controlling file ownership and non-root container execution privileges.",
+      "project_usage": "pipeline/Dockerfile runs as UID 50000:0 to align with Apache Airflow; backend and streamlit run as non-root appuser (10001)."
+    },
+    {
+      "term": "Docker Image",
+      "full_name": "Immutable Container Package",
+      "category": "Cloud & Deployment",
+      "definition": "A self-contained blueprint bundling application code, runtime (Python 3.12), dependencies, and configuration.",
+      "project_usage": "EatoSphere deploys 3 strictly isolated images: pipeline, web/backend, and web/streamlit."
+    },
+    {
+      "term": "Azure Blob Storage",
+      "full_name": "Azure Object Storage (Bronze Layer)",
+      "category": "Cloud & Deployment",
+      "definition": "Cloud object storage for unstructured or raw files such as CSV snapshots and backups.",
+      "project_usage": "Stores append-only Bronze raw CSV batches at <source>/<yyyy-mm-dd>/<batch_id>/<file> with local disk fallback."
+    },
+    {
+      "term": "ETL",
+      "full_name": "Extract, Transform, Load",
+      "category": "Data & SQL",
+      "definition": "Data engineering pipeline pattern that fetches raw data, cleans and validates it, and loads it into an analytical database.",
+      "project_usage": "Implemented in pipeline/ to ingest Kaggle Zomato CSVs through Bronze, Silver, and Gold layers on a weekly schedule."
+    },
+    {
+      "term": "Medallion Architecture",
+      "full_name": "Bronze -> Silver -> Gold Data Layers",
+      "category": "Data & SQL",
+      "definition": "Three-stage data design: Bronze (immutable raw), Silver (cleaned & normalized), and Gold (serving views & spatial tables).",
+      "project_usage": "Bronze in Azure Blob, Silver in 6 normalized MySQL tables, and Gold in 5 SQL views plus gold_map_points."
+    },
+    {
+      "term": "15% Quality Gate",
+      "full_name": "Maximum Quarantine Threshold (MAX_QUARANTINE_RATE = 0.15)",
+      "category": "Data & SQL",
+      "definition": "Automated data-quality circuit breaker that aborts promotion if too many incoming rows fail validation rules.",
+      "project_usage": "If rejected_records / records_read > 0.15, Silver/Gold promotion stops and pipeline_runs records quality_gate_failed."
+    },
+    {
+      "term": "SQL",
+      "full_name": "Structured Query Language",
+      "category": "Data & SQL",
+      "definition": "Standard language for defining schemas and querying relational databases such as MySQL 8.0.",
+      "project_usage": "Rebuildable DDL in sql/000..002 and parameterized %(name)s queries isolated exclusively inside repositories/ and load/."
+    },
+    {
+      "term": "PK / FK",
+      "full_name": "Primary Key / Foreign Key",
+      "category": "Data & SQL",
+      "definition": "PK uniquely identifies each row in a table; FK enforces referential integrity pointing to another table's PK.",
+      "project_usage": "Links countries -> cities -> locations -> restaurants and restaurants <-> cuisines via restaurant_cuisines."
+    },
+    {
+      "term": "SRID 4326",
+      "full_name": "Spatial Reference System Identifier 4326 (WGS 84)",
+      "category": "Data & SQL",
+      "definition": "Standard geographic coordinate system using latitude and longitude degrees (GPS standard).",
+      "project_usage": "gold_map_points stores POINT SRID 4326 with a SPATIAL INDEX for fast MBRContains + ST_Distance_Sphere radius filtering."
+    },
+    {
+      "term": "SQL SECURITY INVOKER",
+      "full_name": "MySQL View Privilege Execution Mode",
+      "category": "Data & SQL",
+      "definition": "Instructs MySQL to evaluate a view using the permissions of the calling user rather than the view creator.",
+      "project_usage": "Applied to all 5 Gold views so MYSQL_APP_USER remains strictly read-only and portable across Azure MySQL deployments."
+    },
+    {
+      "term": "SHA-256",
+      "full_name": "Secure Hash Algorithm 256-bit",
+      "category": "Data & SQL",
+      "definition": "Cryptographic hash function producing a deterministic 64-char hex fingerprint for a file or record.",
+      "project_usage": "Detects unchanged Kaggle files (skipped_unchanged) and unchanged restaurant rows (record_hash) during incremental Silver upserts."
+    },
+    {
+      "term": "ISO 4217",
+      "full_name": "International Organization for Standardization Currency Codes",
+      "category": "Data & SQL",
+      "definition": "Three-letter standard currency identifiers such as USD, INR, GBP, and AED.",
+      "project_usage": "Derived from the countries lookup table (never free-text symbols) and paired with Decimal USD conversions."
+    },
+    {
+      "term": "RO / RW",
+      "full_name": "Read-Only / Read-Write Database Privileges",
+      "category": "Data & SQL",
+      "definition": "Least-privilege separation between services that only read data and jobs permitted to insert or update rows.",
+      "project_usage": "FastAPI connects with MYSQL_APP_USER (RO); only the ETL pipeline connects with MYSQL_PIPELINE_USER (RW)."
+    },
+    {
+      "term": "REST API",
+      "full_name": "Representational State Transfer Application Programming Interface",
+      "category": "Backend, API & NLP",
+      "definition": "HTTP-based web service architecture exposing resource endpoints that exchange structured JSON payloads.",
+      "project_usage": "FastAPI exposes /api/restaurants, /api/map/points, /api/search/nl, /api/meta/*, /api/pipeline/status, and /api/health."
+    },
+    {
+      "term": "HTTP / HTTPS",
+      "full_name": "Hypertext Transfer Protocol (Secure)",
+      "category": "Backend, API & NLP",
+      "definition": "Request/response protocol used by browsers and services to communicate over networks (HTTPS adds TLS encryption).",
+      "project_usage": "Streamlit communicates with FastAPI exclusively over HTTP via web/streamlit/api_client.py."
+    },
+    {
+      "term": "JSON",
+      "full_name": "JavaScript Object Notation",
+      "category": "Backend, API & NLP",
+      "definition": "Lightweight, human-readable key-value data interchange format.",
+      "project_usage": "Used for all FastAPI responses, structured JSON-line logs, quarantined raw_payload rows, and constrained NLP SearchParams."
+    },
+    {
+      "term": "Pydantic",
+      "full_name": "Python Data Validation & Settings Library",
+      "category": "Backend, API & NLP",
+      "definition": "Runtime type-checking and schema-validation framework using Python type annotations.",
+      "project_usage": "Enforces strict API schemas (extra='forbid' on SearchParams) and fail-fast secret/config loading in settings.py."
+    },
+    {
+      "term": "PyMySQL",
+      "full_name": "Pure-Python MySQL Database Driver",
+      "category": "Backend, API & NLP",
+      "definition": "Lightweight MySQL client library supporting parameterized SQL execution without an ORM layer.",
+      "project_usage": "Used solely inside web/backend/repositories/ and pipeline/load/ with %(name)s parameter binding to prevent SQL injection."
+    },
+    {
+      "term": "NLP",
+      "full_name": "Natural Language Processing",
+      "category": "Backend, API & NLP",
+      "definition": "Techniques for converting free-form human text into structured, machine-usable intent and filters.",
+      "project_usage": "Constrained two-tier pipeline turning queries like 'Italian in Mumbai under $30' into validated SearchParams JSON (never SQL)."
+    },
+    {
+      "term": "LLM",
+      "full_name": "Large Language Model",
+      "category": "Backend, API & NLP",
+      "definition": "Generative neural language model capable of understanding nuanced natural-language prompts.",
+      "project_usage": "Optional Tier-1 parser (Qwen/Qwen3-32B via Hugging Face Inference) constrained to JSON output with temperature=0 and 5s timeout."
+    },
+    {
+      "term": "ONNX",
+      "full_name": "Open Neural Network Exchange",
+      "category": "Backend, API & NLP",
+      "definition": "Portable model format and fast CPU runtime (ONNX Runtime) for running machine-learning models without heavy frameworks like PyTorch.",
+      "project_usage": "Runs sentence-transformers/all-MiniLM-L6-v2 locally inside the FastAPI container for $0 semantic cuisine, price, and domain matching."
+    },
+    {
+      "term": "Cosine Similarity",
+      "full_name": "Normalized Vector Dot-Product Similarity Score",
+      "category": "Backend, API & NLP",
+      "definition": "Measures semantic closeness between two unit-length embedding vectors on a -1 to +1 scale via a single matrix multiplication.",
+      "project_usage": "Used in hf_semantic_matcher.py (matrix @ query_vec) with confidence thresholds and margins to classify cuisines & price tiers."
+    },
+    {
+      "term": "LRU / TTL Cache",
+      "full_name": "Least Recently Used / Time To Live Cache",
+      "category": "Backend, API & NLP",
+      "definition": "Bounded in-memory cache that evicts the oldest unused entries (LRU) and expires entries after a fixed duration (TTL).",
+      "project_usage": "Caches parsed HuggingFaceAdapter SearchParams (up to 1,000 queries, 3,600s TTL) to cut latency and external API calls."
+    },
+    {
+      "term": "Streamlit",
+      "full_name": "Python Interactive Data Web Application Framework",
+      "category": "Frontend & Quality",
+      "definition": "Framework for building multi-page data dashboards, maps, and interactive search interfaces purely in Python.",
+      "project_usage": "Powers the 7-page Editorial Paper & Ink presentation layer (web/streamlit/) deployed as Image 3 on port 8501."
+    },
+    {
+      "term": "AST",
+      "full_name": "Abstract Syntax Tree",
+      "category": "Frontend & Quality",
+      "definition": "Tree representation of Python source code syntax parsed without executing the code.",
+      "project_usage": "Used by tests/test_architecture.py to enforce package import isolation and by generate_architecture_dag.py to auto-sync the DAG."
+    },
+    {
+      "term": "CSV",
+      "full_name": "Comma-Separated Values",
+      "category": "Frontend & Quality",
+      "definition": "Plain-text tabular file format storing records with comma delimiters.",
+      "project_usage": "Raw Zomato dataset input (zomato.csv) and committed canonical cuisine mapping table (config/cuisine_map.csv)."
+    },
+    {
+      "term": "LOC",
+      "full_name": "Lines of Code",
+      "category": "Frontend & Quality",
+      "definition": "Count of source lines in a module, used as a quick size indicator.",
+      "project_usage": "Auto-computed for every Python module in the Live AST Code DAG."
+    },
+    {
+      "term": "Ruff / Mypy / Pytest",
+      "full_name": "Python Linter & Formatter / Static Type Checker / Test Runner",
+      "category": "Frontend & Quality",
+      "definition": "Automated code quality gates enforcing formatting, complexity bounds, strict type safety, and automated test verification.",
+      "project_usage": "Executed on every pull request in .github/workflows/ci.yml including architecture boundary and Streamlit AppTest smoke tests."
+    }
+  ]
+};
+
+const CAT_COLORS = {
+  "Cloud & Deployment":    { color: "var(--docker)",     bg: "var(--docker-bg)" },
+  "Data & SQL":            { color: "var(--etl)",        bg: "var(--etl-bg)" },
+  "Backend, API & NLP":    { color: "var(--nlp)",        bg: "var(--nlp-bg)" },
+  "Frontend & Quality":    { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)" },
+};
+
+const state = { category: "All", search: "" };
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderCategories() {
+  const cats = ["All", ...new Set(GLOSSARY_DATA.entries.map(e => e.category))];
+  const el = document.getElementById("categoryPills");
+  el.innerHTML = "";
+  for (const cat of cats) {
+    const btn = document.createElement("button");
+    btn.className = "pill" + (cat === state.category ? " active" : "");
+    btn.textContent = cat;
+    btn.onclick = () => {
+      state.category = cat;
+      renderCategories();
+      renderCards();
+    };
+    el.appendChild(btn);
+  }
+}
+
+function renderCards() {
+  const q = state.search.trim().toLowerCase();
+  const filtered = GLOSSARY_DATA.entries.filter(e => {
+    if (state.category !== "All" && e.category !== state.category) return false;
+    if (!q) return true;
+    const hay = `${e.term} ${e.full_name} ${e.category} ${e.definition} ${e.project_usage}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  document.getElementById("countLabel").textContent =
+    `${filtered.length} of ${GLOSSARY_DATA.entries.length} entries`;
+
+  const grid = document.getElementById("glossaryGrid");
+  if (!filtered.length) {
+    grid.innerHTML = `<div class="empty">No matching terms found. Try clearing the search or category filter.</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(e => {
+    const c = CAT_COLORS[e.category] || CAT_COLORS["Cloud & Deployment"];
+    return `
+      <article class="card">
+        <div class="card-top">
+          <div class="term">${escapeHtml(e.term)}</div>
+          <span class="cat-badge" style="color:${c.color};background:${c.bg}">${escapeHtml(e.category)}</span>
+        </div>
+        <div class="full-name">${escapeHtml(e.full_name)}</div>
+        <p class="desc">${escapeHtml(e.definition)}</p>
+        <div class="usage"><strong>In EatoSphere:</strong> ${escapeHtml(e.project_usage)}</div>
+      </article>
+    `;
+  }).join("");
+}
+
+document.getElementById("searchBox").addEventListener("input", (e) => {
+  state.search = e.target.value;
+  renderCards();
+});
+
+document.getElementById("themeToggle").onclick = () => {
+  const root = document.documentElement;
+  const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  root.setAttribute("data-theme", next);
+  document.getElementById("themeToggle").textContent = next === "dark" ? "Light Mode" : "Dark Mode";
+};
+
+document.getElementById("syncMeta").textContent =
+  `Synced from repository at ${GLOSSARY_DATA.generated_at}`;
+
+renderCategories();
+renderCards();
+</script>
+</body>
+</html>

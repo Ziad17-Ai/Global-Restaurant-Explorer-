@@ -24,7 +24,11 @@ logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE_PATH = Path(__file__).resolve().parent / "architecture_explorer_template.html"
+GLOSSARY_TEMPLATE_PATH = (
+    Path(__file__).resolve().parent / "architecture_glossary_template.html"
+)
 DEFAULT_OUTPUT_PATH = REPO_ROOT / "docs" / "architecture-explorer.html"
+DEFAULT_GLOSSARY_PATH = REPO_ROOT / "docs" / "architecture-glossary.html"
 
 PYTHON_PACKAGES: tuple[tuple[str, str], ...] = (
     ("pipeline", "pipeline"),
@@ -484,20 +488,23 @@ def build_production_view(
         {
             "id": "cicd_acr",
             "label": "GitHub Actions + ACR",
-            "subtitle": "OIDC Build & Push",
+            "subtitle": "OIDC (OpenID Connect) Build & Push",
             "kind": "infra",
-            "group": "CI/CD & Registry",
+            "group": "CI/CD (Continuous Integration / Deployment)",
             "col": 0,
             "summary": (
                 "Builds all 3 linux/amd64 Docker images via passwordless Azure "
-                "OIDC, pushes them to Azure Container Registry (:<sha> and "
-                ":latest), and rolls out the Container Apps and Scheduled Job."
+                "OIDC (OpenID Connect), pushes them to ACR (Azure Container "
+                "Registry) as :<sha> and :latest, and rolls out the ACA (Azure "
+                "Container Apps) services and Scheduled Job."
             ),
             "inputs": ["Git push to main", "pipeline/Dockerfile", "web/*/Dockerfile"],
-            "outputs": ["3 immutable Docker images in ACR"],
+            "outputs": ["3 immutable Docker images in ACR (Azure Container Registry)"],
             "rules": [
-                "CI gate (ruff, mypy, pytest) runs on every PR with zero secrets.",
-                "OIDC federated credentials — no long-lived Azure client secrets.",
+                "CI (Continuous Integration) gate (ruff, mypy, pytest) runs on "
+                "every PR (Pull Request) with zero secrets.",
+                "OIDC (OpenID Connect) federated credentials — no long-lived "
+                "Azure client secrets.",
             ],
             "files": [
                 {
@@ -515,19 +522,20 @@ def build_production_view(
         {
             "id": "kaggle_api",
             "label": "Kaggle Dataset API",
-            "subtitle": "Upstream Zomato CSV",
+            "subtitle": "Upstream Zomato CSV (Comma-Separated Values)",
             "kind": "external",
             "group": "External Sources",
             "col": 0,
             "summary": (
-                "Programmatic source for the Zomato global restaurant dataset. "
-                "Checked weekly for version metadata and SHA-256 changes before "
-                "downloading."
+                "Programmatic API (Application Programming Interface) source for "
+                "the Zomato global restaurant dataset. Checked weekly for "
+                "version metadata and SHA-256 (Secure Hash Algorithm 256-bit) "
+                "changes before downloading."
             ),
-            "inputs": ["KAGGLE_USERNAME + KAGGLE_KEY (Key Vault / .env)"],
-            "outputs": ["Raw zomato.csv (latin-1 encoded)"],
+            "inputs": ["KAGGLE_USERNAME + KAGGLE_KEY (Azure Key Vault / .env)"],
+            "outputs": ["Raw zomato.csv (Comma-Separated Values, latin-1 encoded)"],
             "rules": [
-                "Never manually downloaded; skipped if checksum is unchanged.",
+                "Never manually downloaded; skipped if SHA-256 checksum is unchanged.",
             ],
             "files": _files_for(
                 modules, module_names={"pipeline.ingestion.kaggle_source"}
@@ -544,25 +552,26 @@ def build_production_view(
             "drilldown": "etl_sql",
             "drilldownLabel": "Open ETL & SQL Lineage →",
             "summary": (
-                "Independent batch container (job-eatosphere-etl) running weekly "
-                "in Azure Container Apps (or Airflow locally). Ingests raw CSV "
-                "into Bronze, enforces the 15% quarantine gate, upserts Silver "
-                "MySQL tables, and rebuilds Gold views & spatial points."
+                "Independent ETL (Extract, Transform, Load) batch container "
+                "(job-eatosphere-etl) running weekly as an ACA (Azure Container "
+                "Apps) Scheduled Job (or Apache Airflow locally). Ingests raw "
+                "CSV into Bronze, enforces the 15% quarantine gate, upserts "
+                "Silver MySQL tables, and rebuilds Gold views & spatial points."
             ),
             "inputs": [
-                "Kaggle API CSV",
+                "Kaggle API CSV (Comma-Separated Values)",
                 "config/settings.toml & config/cuisine_map.csv",
-                "MYSQL_PIPELINE_USER (write credentials)",
+                "MYSQL_PIPELINE_USER — RW (Read-Write) credentials",
             ],
             "outputs": [
                 "Append-only Bronze files",
                 "Silver MySQL upserts & quarantine audit rows",
-                "Gold views + gold_map_points (SRID 4326)",
+                "Gold views + gold_map_points (SRID 4326 — WGS 84)",
             ],
             "rules": [
                 "MUST NOT import fastapi, streamlit, sqlalchemy, or web.*.",
                 "Aborts Silver/Gold promotion if rejected_records / read > 15%.",
-                "Runs as UID 50000:0 to match local Airflow container permissions.",
+                "Runs as UID (User Identifier) 50000:0 to match local Airflow.",
             ],
             "dockerfile": dockerfiles["pipeline"],
             "files": _files_for(modules, image="pipeline"),
@@ -575,12 +584,14 @@ def build_production_view(
             "group": "Shared Data Layer",
             "col": 2,
             "summary": (
-                "Immutable raw landing zone storing timestamped ingestion batches "
-                "at <source>/<yyyy-mm-dd>/<batch_id>/<file>. Falls back to local "
-                "data/bronze/ when running offline."
+                "Immutable Bronze landing zone storing timestamped ingestion "
+                "batches at <source>/<yyyy-mm-dd>/<batch_id>/<file>. Falls back "
+                "to local data/bronze/ when running offline."
             ),
-            "inputs": ["Raw CSV bytes + SHA-256 checksum from ETL Pipeline"],
-            "outputs": ["Auditable raw snapshots for replay/debugging"],
+            "inputs": [
+                "Raw CSV bytes + SHA-256 (Secure Hash Algorithm 256-bit) checksum"
+            ],
+            "outputs": ["Auditable raw snapshots for replay and debugging"],
             "rules": [
                 "Append-only — never overwrite historical Bronze batches.",
             ],
@@ -591,21 +602,23 @@ def build_production_view(
         {
             "id": "mysql_db",
             "label": "Azure MySQL 8.0",
-            "subtitle": "Silver Tables + Gold Views & Spatial",
+            "subtitle": "Silver Tables + Gold SQL Views & Spatial",
             "kind": "database",
             "group": "Shared Data Layer",
             "col": 2,
             "drilldown": "etl_sql",
-            "drilldownLabel": "Inspect SQL Table/View DAG →",
+            "drilldownLabel": "Inspect SQL Table & View DAG →",
             "summary": (
-                "Central relational store (InnoDB, utf8mb4) holding 4 operational "
-                "tables, 6 normalized Silver tables, 1 Gold spatial table "
-                "(SPATIAL INDEX on POINT SRID 4326), and 5 Gold views."
+                "Central SQL (Structured Query Language) relational store "
+                "(InnoDB, utf8mb4) holding 4 operational tables, 6 normalized "
+                "Silver tables, 1 Gold spatial table (SPATIAL INDEX on POINT "
+                "SRID 4326 — WGS 84), and 5 Gold views."
             ),
-            "inputs": ["Write user: MYSQL_PIPELINE_USER (ETL only)"],
-            "outputs": ["Read-only user: MYSQL_APP_USER (FastAPI only)"],
+            "inputs": ["RW (Read-Write) user: MYSQL_PIPELINE_USER (ETL only)"],
+            "outputs": ["RO (Read-Only) user: MYSQL_APP_USER (FastAPI only)"],
             "rules": [
-                "Verified TLS enforced when MYSQL_TLS_ENABLED=TRUE.",
+                "Verified TLS (Transport Layer Security) enforced when "
+                "MYSQL_TLS_ENABLED=TRUE.",
                 "Rebuildable numbered scripts in sql/ (no ALTER migrations).",
                 "Zero direct access from Streamlit — Backend reads only.",
             ],
@@ -614,7 +627,7 @@ def build_production_view(
                     "path": "sql/000_reset.sql",
                     "summary": (
                         "Drops Gold views, Silver tables, and operational tables "
-                        "in FK-safe order."
+                        "in FK (Foreign Key)-safe order."
                     ),
                 },
                 {
@@ -635,17 +648,20 @@ def build_production_view(
         {
             "id": "hf_inference",
             "label": "Hugging Face Inference",
-            "subtitle": "Optional Cloud LLM (Qwen3-32B)",
+            "subtitle": "Optional LLM (Large Language Model)",
             "kind": "external",
             "group": "External Sources",
             "col": 2,
             "summary": (
-                "Optional Tier-1 natural-language parser via HF Inference "
-                "(temperature=0, 5s timeout, 256 max tokens). Grounded with live "
-                "DB vocabulary and automatically falls back to local ONNX."
+                "Optional Tier-1 NLP (Natural Language Processing) parser backed "
+                "by an LLM (Large Language Model — Qwen3-32B) via Hugging Face "
+                "Inference Providers (temperature=0, 5s timeout, 256 max tokens). "
+                "Grounded with live DB vocabulary and falls back to local ONNX."
             ),
             "inputs": ["Grounded system prompt + user query (<=500 chars)"],
-            "outputs": ["Constrained SearchParams JSON (never SQL)"],
+            "outputs": [
+                "Constrained SearchParams JSON (JavaScript Object Notation) — never SQL"
+            ],
             "rules": [
                 "Never generates SQL; strict Pydantic extra='forbid' validation.",
             ],
@@ -664,16 +680,17 @@ def build_production_view(
             "drilldown": "nl_search",
             "drilldownLabel": "Open NL Search & API Flow →",
             "summary": (
-                "Independent 3-tier REST API container (ca-eatosphere-backend: "
-                "Routers -> Services -> Repositories). Pre-bakes the local "
-                "all-MiniLM-L6-v2 ONNX model into the image for $0 semantic search."
+                "Independent 3-tier REST (Representational State Transfer) API "
+                "container (ca-eatosphere-backend: Routers -> Services -> "
+                "Repositories). Pre-bakes the local all-MiniLM-L6-v2 ONNX "
+                "(Open Neural Network Exchange) embedding model for $0 search."
             ),
             "inputs": [
-                "HTTP requests on :8000 (/api/*)",
-                "MYSQL_APP_USER (read-only)",
+                "HTTP (Hypertext Transfer Protocol) requests on :8000 (/api/*)",
+                "MYSQL_APP_USER — RO (Read-Only)",
                 "Pre-baked ONNX model + optional HF_API_KEY",
             ],
-            "outputs": ["Typed Pydantic JSON responses (search, map, meta, pipeline)"],
+            "outputs": ["Typed Pydantic JSON (JavaScript Object Notation) responses"],
             "rules": [
                 "SQL lives ONLY in repositories/ (no pymysql in routers/services).",
                 "Plain def routes for PyMySQL; parameterized %(name)s queries only.",
@@ -691,14 +708,15 @@ def build_production_view(
             "group": "3 Production Docker Images",
             "col": 4,
             "drilldown": "code_ast",
-            "drilldownLabel": "Open Code Import DAG →",
+            "drilldownLabel": "Open Code AST Import DAG →",
             "summary": (
-                "Independent presentation container (ca-eatosphere-streamlit) "
-                "serving 7 pages in the Editorial Paper & Ink theme. Holds zero "
-                "DB credentials and talks only to FastAPI via api_client.py."
+                "Independent UI (User Interface) container "
+                "(ca-eatosphere-streamlit) serving 7 pages in the Editorial "
+                "Paper & Ink theme. Holds zero database credentials and talks "
+                "only to FastAPI over HTTP via api_client.py."
             ),
             "inputs": [
-                "STREAMLIT_BACKEND_URL (HTTP to FastAPI :8000)",
+                "STREAMLIT_BACKEND_URL — HTTP to FastAPI :8000",
                 "Browser user interactions on :8501",
             ],
             "outputs": ["Interactive cards, maps, charts, NL search, and status UI"],
@@ -722,8 +740,10 @@ def build_production_view(
                 "interactive maps, natural-language search, destination profiles, "
                 "and pipeline freshness telemetry."
             ),
-            "inputs": ["HTTPS to Azure Container Apps Ingress (:8501)"],
-            "outputs": ["Structured filters, map clicks, and NL prompts"],
+            "inputs": [
+                "HTTPS (Hypertext Transfer Protocol Secure) to ACA Ingress (:8501)"
+            ],
+            "outputs": ["Structured filters, map clicks, and natural-language prompts"],
             "rules": [
                 "Every map/chart is paired with an accessible table equivalent.",
             ],
@@ -952,11 +972,12 @@ def build_etl_sql_view(
 
     return {
         "id": "etl_sql",
-        "title": "ETL & SQL Lineage (dbt-style)",
+        "title": "ETL & SQL Lineage",
         "description": (
-            "Auto-synced data lineage from Kaggle ingestion through the 15% "
-            "quality gate into Silver normalized tables and Gold views & spatial "
-            "index."
+            "Auto-synced ETL (Extract, Transform, Load) and SQL (Structured "
+            "Query Language) lineage from Kaggle ingestion through the 15% "
+            "quality gate into Silver normalized tables and Gold views & "
+            "spatial index."
         ),
         "nodes": nodes,
         "edges": edges,
@@ -1173,8 +1194,9 @@ def build_nl_search_view(modules: list[ModuleInfo]) -> dict[str, Any]:
         "title": "NL Search & API Flow",
         "description": (
             "How a natural-language prompt moves from Streamlit through "
-            "constrained LLM / local ONNX vector classification into safe "
-            "parameterized SQL."
+            "constrained LLM (Large Language Model) / local ONNX (Open Neural "
+            "Network Exchange) vector classification into safe parameterized "
+            "SQL (Structured Query Language)."
         ),
         "nodes": nodes,
         "edges": edges,
@@ -1265,13 +1287,456 @@ def build_code_ast_view(modules: list[ModuleInfo]) -> dict[str, Any]:
         "id": "code_ast",
         "title": "Code Module DAG (Live AST)",
         "description": (
-            "100% auto-generated from Python AST imports across pipeline/, "
-            "web/backend/, and web/streamlit/. Filter by Docker image to inspect "
-            "exact file dependencies and verify zero cross-image coupling."
+            "Auto-generated from Python AST (Abstract Syntax Tree) imports "
+            "across pipeline/, web/backend/, and web/streamlit/. Filter by "
+            "Docker image to inspect exact file dependencies and verify zero "
+            "cross-image coupling."
         ),
         "nodes": nodes,
         "edges": edges,
     }
+
+
+GLOSSARY_ENTRIES: tuple[dict[str, str], ...] = (
+    {
+        "term": "DAG",
+        "full_name": "Directed Acyclic Graph",
+        "category": "Data & SQL",
+        "definition": (
+            "A graph of nodes connected by one-way arrows with zero circular "
+            "loops, ensuring deterministic execution order and clean layering."
+        ),
+        "project_usage": (
+            "Models our end-to-end production topology, SQL table-to-view "
+            "lineage, Apache Airflow pipeline tasks, and Python module imports."
+        ),
+    },
+    {
+        "term": "ACA",
+        "full_name": "Azure Container Apps",
+        "category": "Cloud & Deployment",
+        "definition": (
+            "Microsoft Azure's serverless container platform supporting HTTP "
+            "services and scheduled batch jobs with automatic scaling."
+        ),
+        "project_usage": (
+            "Hosts the FastAPI backend (ca-eatosphere-backend), Streamlit UI "
+            "(ca-eatosphere-streamlit), and weekly ETL job (job-eatosphere-etl)."
+        ),
+    },
+    {
+        "term": "ACR",
+        "full_name": "Azure Container Registry",
+        "category": "Cloud & Deployment",
+        "definition": (
+            "Private Docker container image registry hosted on Microsoft Azure."
+        ),
+        "project_usage": (
+            "Stores the 3 immutable linux/amd64 production images (pipeline, "
+            "backend, streamlit) tagged by Git SHA and :latest."
+        ),
+    },
+    {
+        "term": "OIDC",
+        "full_name": "OpenID Connect",
+        "category": "Cloud & Deployment",
+        "definition": (
+            "An identity authentication protocol allowing short-lived "
+            "federated tokens instead of static long-lived passwords or keys."
+        ),
+        "project_usage": (
+            "Used by .github/workflows/build-push-acr.yml so GitHub Actions "
+            "authenticates to Azure without storing client secrets."
+        ),
+    },
+    {
+        "term": "CI/CD",
+        "full_name": "Continuous Integration / Continuous Deployment",
+        "category": "Cloud & Deployment",
+        "definition": (
+            "Automated workflows that test every code change (CI) and build "
+            "and roll out production artifacts automatically (CD)."
+        ),
+        "project_usage": (
+            "ci.yml runs ruff, mypy, and pytest on PRs; build-push-acr.yml "
+            "builds images to ACR and updates Azure Container Apps on main."
+        ),
+    },
+    {
+        "term": "TLS",
+        "full_name": "Transport Layer Security",
+        "category": "Cloud & Deployment",
+        "definition": (
+            "Cryptographic protocol encrypting network traffic and verifying "
+            "server certificates between clients and servers."
+        ),
+        "project_usage": (
+            "Enforced via ssl.create_default_context() for PyMySQL connections "
+            "to Azure MySQL whenever MYSQL_TLS_ENABLED=TRUE."
+        ),
+    },
+    {
+        "term": "UID",
+        "full_name": "User Identifier (Linux/Container)",
+        "category": "Cloud & Deployment",
+        "definition": (
+            "Numeric operating-system user ID controlling file ownership and "
+            "non-root container execution privileges."
+        ),
+        "project_usage": (
+            "pipeline/Dockerfile runs as UID 50000:0 to align with Apache "
+            "Airflow; backend and streamlit run as non-root appuser (10001)."
+        ),
+    },
+    {
+        "term": "Docker Image",
+        "full_name": "Immutable Container Package",
+        "category": "Cloud & Deployment",
+        "definition": (
+            "A self-contained blueprint bundling application code, runtime "
+            "(Python 3.12), dependencies, and configuration."
+        ),
+        "project_usage": (
+            "EatoSphere deploys 3 strictly isolated images: pipeline, "
+            "web/backend, and web/streamlit."
+        ),
+    },
+    {
+        "term": "Azure Blob Storage",
+        "full_name": "Azure Object Storage (Bronze Layer)",
+        "category": "Cloud & Deployment",
+        "definition": (
+            "Cloud object storage for unstructured or raw files such as CSV "
+            "snapshots and backups."
+        ),
+        "project_usage": (
+            "Stores append-only Bronze raw CSV batches at "
+            "<source>/<yyyy-mm-dd>/<batch_id>/<file> with local disk fallback."
+        ),
+    },
+    {
+        "term": "ETL",
+        "full_name": "Extract, Transform, Load",
+        "category": "Data & SQL",
+        "definition": (
+            "Data engineering pipeline pattern that fetches raw data, cleans "
+            "and validates it, and loads it into an analytical database."
+        ),
+        "project_usage": (
+            "Implemented in pipeline/ to ingest Kaggle Zomato CSVs through "
+            "Bronze, Silver, and Gold layers on a weekly schedule."
+        ),
+    },
+    {
+        "term": "Medallion Architecture",
+        "full_name": "Bronze -> Silver -> Gold Data Layers",
+        "category": "Data & SQL",
+        "definition": (
+            "Three-stage data design: Bronze (immutable raw), Silver "
+            "(cleaned & normalized), and Gold (serving views & spatial tables)."
+        ),
+        "project_usage": (
+            "Bronze in Azure Blob, Silver in 6 normalized MySQL tables, and "
+            "Gold in 5 SQL views plus gold_map_points."
+        ),
+    },
+    {
+        "term": "15% Quality Gate",
+        "full_name": "Maximum Quarantine Threshold (MAX_QUARANTINE_RATE = 0.15)",
+        "category": "Data & SQL",
+        "definition": (
+            "Automated data-quality circuit breaker that aborts promotion if "
+            "too many incoming rows fail validation rules."
+        ),
+        "project_usage": (
+            "If rejected_records / records_read > 0.15, Silver/Gold promotion "
+            "stops and pipeline_runs records quality_gate_failed."
+        ),
+    },
+    {
+        "term": "SQL",
+        "full_name": "Structured Query Language",
+        "category": "Data & SQL",
+        "definition": (
+            "Standard language for defining schemas and querying relational "
+            "databases such as MySQL 8.0."
+        ),
+        "project_usage": (
+            "Rebuildable DDL in sql/000..002 and parameterized %(name)s "
+            "queries isolated exclusively inside repositories/ and load/."
+        ),
+    },
+    {
+        "term": "PK / FK",
+        "full_name": "Primary Key / Foreign Key",
+        "category": "Data & SQL",
+        "definition": (
+            "PK uniquely identifies each row in a table; FK enforces "
+            "referential integrity pointing to another table's PK."
+        ),
+        "project_usage": (
+            "Links countries -> cities -> locations -> restaurants and "
+            "restaurants <-> cuisines via restaurant_cuisines."
+        ),
+    },
+    {
+        "term": "SRID 4326",
+        "full_name": "Spatial Reference System Identifier 4326 (WGS 84)",
+        "category": "Data & SQL",
+        "definition": (
+            "Standard geographic coordinate system using latitude and "
+            "longitude degrees (GPS standard)."
+        ),
+        "project_usage": (
+            "gold_map_points stores POINT SRID 4326 with a SPATIAL INDEX for "
+            "fast MBRContains + ST_Distance_Sphere radius filtering."
+        ),
+    },
+    {
+        "term": "SQL SECURITY INVOKER",
+        "full_name": "MySQL View Privilege Execution Mode",
+        "category": "Data & SQL",
+        "definition": (
+            "Instructs MySQL to evaluate a view using the permissions of the "
+            "calling user rather than the view creator."
+        ),
+        "project_usage": (
+            "Applied to all 5 Gold views so MYSQL_APP_USER remains strictly "
+            "read-only and portable across Azure MySQL deployments."
+        ),
+    },
+    {
+        "term": "SHA-256",
+        "full_name": "Secure Hash Algorithm 256-bit",
+        "category": "Data & SQL",
+        "definition": (
+            "Cryptographic hash function producing a deterministic 64-char hex "
+            "fingerprint for a file or record."
+        ),
+        "project_usage": (
+            "Detects unchanged Kaggle files (skipped_unchanged) and unchanged "
+            "restaurant rows (record_hash) during incremental Silver upserts."
+        ),
+    },
+    {
+        "term": "ISO 4217",
+        "full_name": "International Organization for Standardization Currency Codes",
+        "category": "Data & SQL",
+        "definition": (
+            "Three-letter standard currency identifiers such as USD, INR, GBP, and AED."
+        ),
+        "project_usage": (
+            "Derived from the countries lookup table (never free-text symbols) "
+            "and paired with Decimal USD conversions."
+        ),
+    },
+    {
+        "term": "RO / RW",
+        "full_name": "Read-Only / Read-Write Database Privileges",
+        "category": "Data & SQL",
+        "definition": (
+            "Least-privilege separation between services that only read data "
+            "and jobs permitted to insert or update rows."
+        ),
+        "project_usage": (
+            "FastAPI connects with MYSQL_APP_USER (RO); only the ETL pipeline "
+            "connects with MYSQL_PIPELINE_USER (RW)."
+        ),
+    },
+    {
+        "term": "REST API",
+        "full_name": (
+            "Representational State Transfer Application Programming Interface"
+        ),
+        "category": "Backend, API & NLP",
+        "definition": (
+            "HTTP-based web service architecture exposing resource endpoints "
+            "that exchange structured JSON payloads."
+        ),
+        "project_usage": (
+            "FastAPI exposes /api/restaurants, /api/map/points, /api/search/nl, "
+            "/api/meta/*, /api/pipeline/status, and /api/health."
+        ),
+    },
+    {
+        "term": "HTTP / HTTPS",
+        "full_name": "Hypertext Transfer Protocol (Secure)",
+        "category": "Backend, API & NLP",
+        "definition": (
+            "Request/response protocol used by browsers and services to "
+            "communicate over networks (HTTPS adds TLS encryption)."
+        ),
+        "project_usage": (
+            "Streamlit communicates with FastAPI exclusively over HTTP via "
+            "web/streamlit/api_client.py."
+        ),
+    },
+    {
+        "term": "JSON",
+        "full_name": "JavaScript Object Notation",
+        "category": "Backend, API & NLP",
+        "definition": (
+            "Lightweight, human-readable key-value data interchange format."
+        ),
+        "project_usage": (
+            "Used for all FastAPI responses, structured JSON-line logs, "
+            "quarantined raw_payload rows, and constrained NLP SearchParams."
+        ),
+    },
+    {
+        "term": "Pydantic",
+        "full_name": "Python Data Validation & Settings Library",
+        "category": "Backend, API & NLP",
+        "definition": (
+            "Runtime type-checking and schema-validation framework using "
+            "Python type annotations."
+        ),
+        "project_usage": (
+            "Enforces strict API schemas (extra='forbid' on SearchParams) and "
+            "fail-fast secret/config loading in settings.py."
+        ),
+    },
+    {
+        "term": "PyMySQL",
+        "full_name": "Pure-Python MySQL Database Driver",
+        "category": "Backend, API & NLP",
+        "definition": (
+            "Lightweight MySQL client library supporting parameterized SQL "
+            "execution without an ORM layer."
+        ),
+        "project_usage": (
+            "Used solely inside web/backend/repositories/ and pipeline/load/ "
+            "with %(name)s parameter binding to prevent SQL injection."
+        ),
+    },
+    {
+        "term": "NLP",
+        "full_name": "Natural Language Processing",
+        "category": "Backend, API & NLP",
+        "definition": (
+            "Techniques for converting free-form human text into structured, "
+            "machine-usable intent and filters."
+        ),
+        "project_usage": (
+            "Constrained two-tier pipeline turning queries like 'Italian in "
+            "Mumbai under $30' into validated SearchParams JSON (never SQL)."
+        ),
+    },
+    {
+        "term": "LLM",
+        "full_name": "Large Language Model",
+        "category": "Backend, API & NLP",
+        "definition": (
+            "Generative neural language model capable of understanding "
+            "nuanced natural-language prompts."
+        ),
+        "project_usage": (
+            "Optional Tier-1 parser (Qwen/Qwen3-32B via Hugging Face "
+            "Inference) constrained to JSON output with temperature=0 and 5s timeout."
+        ),
+    },
+    {
+        "term": "ONNX",
+        "full_name": "Open Neural Network Exchange",
+        "category": "Backend, API & NLP",
+        "definition": (
+            "Portable model format and fast CPU runtime (ONNX Runtime) for "
+            "running machine-learning models without heavy frameworks like PyTorch."
+        ),
+        "project_usage": (
+            "Runs sentence-transformers/all-MiniLM-L6-v2 locally inside the "
+            "FastAPI container for $0 semantic cuisine, price, and domain matching."
+        ),
+    },
+    {
+        "term": "Cosine Similarity",
+        "full_name": "Normalized Vector Dot-Product Similarity Score",
+        "category": "Backend, API & NLP",
+        "definition": (
+            "Measures semantic closeness between two unit-length embedding "
+            "vectors on a -1 to +1 scale via a single matrix multiplication."
+        ),
+        "project_usage": (
+            "Used in hf_semantic_matcher.py (matrix @ query_vec) with "
+            "confidence thresholds and margins to classify cuisines & price tiers."
+        ),
+    },
+    {
+        "term": "LRU / TTL Cache",
+        "full_name": "Least Recently Used / Time To Live Cache",
+        "category": "Backend, API & NLP",
+        "definition": (
+            "Bounded in-memory cache that evicts the oldest unused entries "
+            "(LRU) and expires entries after a fixed duration (TTL)."
+        ),
+        "project_usage": (
+            "Caches parsed HuggingFaceAdapter SearchParams (up to 1,000 "
+            "queries, 3,600s TTL) to cut latency and external API calls."
+        ),
+    },
+    {
+        "term": "Streamlit",
+        "full_name": "Python Interactive Data Web Application Framework",
+        "category": "Frontend & Quality",
+        "definition": (
+            "Framework for building multi-page data dashboards, maps, and "
+            "interactive search interfaces purely in Python."
+        ),
+        "project_usage": (
+            "Powers the 7-page Editorial Paper & Ink presentation layer "
+            "(web/streamlit/) deployed as Image 3 on port 8501."
+        ),
+    },
+    {
+        "term": "AST",
+        "full_name": "Abstract Syntax Tree",
+        "category": "Frontend & Quality",
+        "definition": (
+            "Tree representation of Python source code syntax parsed without "
+            "executing the code."
+        ),
+        "project_usage": (
+            "Used by tests/test_architecture.py to enforce package import "
+            "isolation and by generate_architecture_dag.py to auto-sync the DAG."
+        ),
+    },
+    {
+        "term": "CSV",
+        "full_name": "Comma-Separated Values",
+        "category": "Frontend & Quality",
+        "definition": (
+            "Plain-text tabular file format storing records with comma delimiters."
+        ),
+        "project_usage": (
+            "Raw Zomato dataset input (zomato.csv) and committed canonical "
+            "cuisine mapping table (config/cuisine_map.csv)."
+        ),
+    },
+    {
+        "term": "LOC",
+        "full_name": "Lines of Code",
+        "category": "Frontend & Quality",
+        "definition": (
+            "Count of source lines in a module, used as a quick size indicator."
+        ),
+        "project_usage": (
+            "Auto-computed for every Python module in the Live AST Code DAG."
+        ),
+    },
+    {
+        "term": "Ruff / Mypy / Pytest",
+        "full_name": "Python Linter & Formatter / Static Type Checker / Test Runner",
+        "category": "Frontend & Quality",
+        "definition": (
+            "Automated code quality gates enforcing formatting, complexity "
+            "bounds, strict type safety, and automated test verification."
+        ),
+        "project_usage": (
+            "Executed on every pull request in .github/workflows/ci.yml "
+            "including architecture boundary and Streamlit AppTest smoke tests."
+        ),
+    },
+)
 
 
 def render_html(payload: dict[str, Any], template_path: Path = TEMPLATE_PATH) -> str:
@@ -1281,24 +1746,41 @@ def render_html(payload: dict[str, Any], template_path: Path = TEMPLATE_PATH) ->
     return template.replace("__GRAPH_DATA_JSON__", data_json)
 
 
+def render_glossary_html(
+    generated_at: str,
+    template_path: Path = GLOSSARY_TEMPLATE_PATH,
+) -> str:
+    """Render the standalone searchable glossary HTML page."""
+    template = template_path.read_text(encoding="utf-8")
+    glossary_payload = {
+        "generated_at": generated_at,
+        "entries": list(GLOSSARY_ENTRIES),
+    }
+    data_json = json.dumps(glossary_payload, indent=2).replace("</", "<\\/")
+    return template.replace("__GLOSSARY_DATA_JSON__", data_json)
+
+
 def generate_explorer(
     repo_root: Path = REPO_ROOT,
     output_path: Path = DEFAULT_OUTPUT_PATH,
+    glossary_path: Path = DEFAULT_GLOSSARY_PATH,
 ) -> dict[str, Any]:
-    """Scan the repository and write the self-contained HTML DAG explorer."""
+    """Scan the repository and write the interactive DAG and glossary HTML."""
     modules = scan_python_modules(repo_root)
     sql_entities = scan_sql_lineage(repo_root)
     dockerfiles = {
         key: scan_dockerfile(repo_root / path.relative_to(REPO_ROOT))
         for key, path in DOCKERFILE_MAP.items()
     }
+    generated_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
     payload: dict[str, Any] = {
-        "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        "generated_at": generated_at,
         "stats": {
             "docker_images": len(dockerfiles),
             "python_modules": len(modules),
             "sql_entities": len(sql_entities),
+            "glossary_entries": len(GLOSSARY_ENTRIES),
         },
         "views": [
             build_production_view(modules, dockerfiles),
@@ -1311,20 +1793,26 @@ def generate_explorer(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(render_html(payload), encoding="utf-8", newline="\n")
+    glossary_path.parent.mkdir(parents=True, exist_ok=True)
+    glossary_path.write_text(
+        render_glossary_html(generated_at), encoding="utf-8", newline="\n"
+    )
     return payload
 
 
 def main() -> None:
-    """CLI entrypoint for regenerating docs/architecture-explorer.html."""
+    """CLI entrypoint for regenerating docs/architecture-explorer.html & glossary."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     payload = generate_explorer()
     stats = payload["stats"]
     logger.info(
-        "Generated %s (%d images, %d modules, %d SQL entities)",
+        "Generated %s & %s (%d images, %d modules, %d SQL entities, %d glossary terms)",
         DEFAULT_OUTPUT_PATH.relative_to(REPO_ROOT).as_posix(),
+        DEFAULT_GLOSSARY_PATH.relative_to(REPO_ROOT).as_posix(),
         stats["docker_images"],
         stats["python_modules"],
         stats["sql_entities"],
+        stats["glossary_entries"],
     )
 
 
