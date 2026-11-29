@@ -1,0 +1,1199 @@
+"""Generate a self-contained, dbt-inspired interactive HTML architecture DAG.
+
+Scans the live repository (Python AST imports, SQL tables/views, Dockerfiles,
+config, and CI/CD workflows) and combines that auto-synced metadata with
+junior-friendly architectural guides to emit ``docs/architecture-explorer.html``.
+
+Re-run whenever files are added, edited, or moved:
+    python scripts/generate_architecture_dag.py
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import logging
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+TEMPLATE_PATH = Path(__file__).resolve().parent / "architecture_explorer_template.html"
+DEFAULT_OUTPUT_PATH = REPO_ROOT / "docs" / "architecture-explorer.html"
+
+PYTHON_PACKAGES: tuple[tuple[str, str], ...] = (
+    ("pipeline", "pipeline"),
+    ("web/backend", "backend"),
+    ("web/streamlit", "streamlit"),
+)
+
+DOCKERFILE_MAP: dict[str, Path] = {
+    "pipeline": REPO_ROOT / "pipeline" / "Dockerfile",
+    "backend": REPO_ROOT / "web" / "backend" / "Dockerfile",
+    "streamlit": REPO_ROOT / "web" / "streamlit" / "Dockerfile",
+}
+
+MIN_LAYER_PARTS = 2
+MIN_WEB_LAYER_PARTS = 3
+
+
+@dataclass
+class ModuleInfo:
+    """Auto-discovered metadata for a single Python module."""
+
+    module: str
+    path: str
+    image: str
+    layer: str
+    summary: str
+    loc: int
+    classes: list[str] = field(default_factory=list)
+    functions: list[str] = field(default_factory=list)
+    internal_imports: list[str] = field(default_factory=list)
+    external_imports: list[str] = field(default_factory=list)
+
+
+@dataclass
+class SqlEntityInfo:
+    """Auto-discovered metadata for a SQL table or Gold view."""
+
+    name: str
+    kind: str  # "operational", "silver", "gold_table", "gold_view"
+    source_file: str
+    upstream: list[str] = field(default_factory=list)
+    columns_count: int = 0
+
+
+def _infer_layer(rel_path: Path, image: str) -> str:
+    """Infer the architectural layer from a module's relative path."""
+    parts = rel_path.parts
+    if image == "pipeline":
+        return parts[1] if len(parts) > MIN_LAYER_PARTS else "core"
+    return parts[2] if len(parts) > MIN_WEB_LAYER_PARTS else "core"
+
+
+def _classify_import(
+    name: str,
+    known_modules: set[str],
+    internal: set[str],
+    external: set[str],
+) -> None:
+    """Classify an import name as internal repo module or external package."""
+    if name in known_modules:
+        internal.add(name)
+        return
+    parts = name.split(".")
+    for idx in range(len(parts) - 1, 0, -1):
+        prefix = ".".join(parts[:idx])
+        if prefix in known_modules:
+            internal.add(prefix)
+            return
+    root = parts[0]
+    if root not in {"__future__", "pipeline", "web"}:
+        external.add(root)
+
+
+def _extract_imports(
+    tree: ast.AST,
+    known_modules: set[str],
+) -> tuple[list[str], list[str]]:
+    """Separate internal repo module imports from third-party imports."""
+    internal: set[str] = set()
+    external: set[str] = set()
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                _classify_import(alias.name, known_modules, internal, external)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            base = node.module
+            matched_child = False
+            for alias in node.names:
+                candidate = f"{base}.{alias.name}"
+                if candidate in known_modules:
+                    internal.add(candidate)
+                    matched_child = True
+            if not matched_child:
+                _classify_import(base, known_modules, internal, external)
+
+    return sorted(internal), sorted(external)
+
+
+def scan_python_modules(repo_root: Path) -> list[ModuleInfo]:
+    """Scan pipeline/, web/backend/, and web/streamlit/ using Python AST."""
+    file_entries: list[tuple[Path, str, str]] = []
+    known_modules: set[str] = set()
+
+    for rel_dir, image in PYTHON_PACKAGES:
+        base_dir = repo_root / rel_dir
+        if not base_dir.is_dir():
+            continue
+        for py_file in sorted(base_dir.rglob("*.py")):
+            if "__pycache__" in py_file.parts or py_file.name == "__init__.py":
+                continue
+            rel_path = py_file.relative_to(repo_root)
+            mod_name = ".".join(rel_path.with_suffix("").parts)
+            known_modules.add(mod_name)
+            file_entries.append((py_file, mod_name, image))
+
+    modules: list[ModuleInfo] = []
+    for py_file, mod_name, image in file_entries:
+        rel_path = py_file.relative_to(repo_root)
+        text = py_file.read_text(encoding="utf-8")
+        loc = len(text.splitlines())
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            modules.append(
+                ModuleInfo(
+                    module=mod_name,
+                    path=rel_path.as_posix(),
+                    image=image,
+                    layer=_infer_layer(rel_path, image),
+                    summary="Python module (syntax parse skipped).",
+                    loc=loc,
+                )
+            )
+            continue
+
+        raw_doc = ast.get_docstring(tree) or ""
+        summary = raw_doc.splitlines()[0].strip() if raw_doc else "No module docstring."
+        classes = [n.name for n in tree.body if isinstance(n, ast.ClassDef)]
+        functions = [
+            n.name
+            for n in tree.body
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and not n.name.startswith("_")
+        ]
+        internal, external = _extract_imports(tree, known_modules)
+        internal = [imp for imp in internal if imp != mod_name]
+
+        modules.append(
+            ModuleInfo(
+                module=mod_name,
+                path=rel_path.as_posix(),
+                image=image,
+                layer=_infer_layer(rel_path, image),
+                summary=summary,
+                loc=loc,
+                classes=classes,
+                functions=functions,
+                internal_imports=internal,
+                external_imports=external,
+            )
+        )
+
+    return modules
+
+
+def scan_sql_lineage(repo_root: Path) -> list[SqlEntityInfo]:
+    """Extract tables, foreign-key lineage, and Gold view lineage from sql/."""
+    entities: list[SqlEntityInfo] = []
+    operational_tables = {
+        "source_metadata",
+        "pipeline_runs",
+        "ingestion_batches",
+        "data_quality_issues",
+    }
+
+    tables_file = repo_root / "sql" / "001_create_tables.sql"
+    if tables_file.is_file():
+        sql_text = tables_file.read_text(encoding="utf-8")
+        table_pattern = re.compile(
+            r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?\s*\((.*?)\)\s*ENGINE",
+            re.IGNORECASE | re.DOTALL,
+        )
+        fk_pattern = re.compile(r"REFERENCES\s+`?(\w+)`?", re.IGNORECASE)
+        for match in table_pattern.finditer(sql_text):
+            name = match.group(1)
+            body = match.group(2)
+            fks = sorted({fk for fk in fk_pattern.findall(body) if fk != name})
+            col_lines = [
+                line.strip()
+                for line in body.splitlines()
+                if line.strip()
+                and not line.strip().startswith("--")
+                and not re.match(
+                    r"^(PRIMARY|UNIQUE|KEY|INDEX|SPATIAL|FULLTEXT|"
+                    r"CONSTRAINT|FOREIGN)\b",
+                    line.strip(),
+                    re.IGNORECASE,
+                )
+            ]
+            if name == "gold_map_points":
+                kind = "gold_table"
+                fks = sorted(
+                    set(fks)
+                    | {
+                        "restaurants",
+                        "locations",
+                        "cities",
+                        "countries",
+                        "restaurant_cuisines",
+                        "cuisines",
+                    }
+                )
+            elif name in operational_tables:
+                kind = "operational"
+            else:
+                kind = "silver"
+            entities.append(
+                SqlEntityInfo(
+                    name=name,
+                    kind=kind,
+                    source_file="sql/001_create_tables.sql",
+                    upstream=fks,
+                    columns_count=len(col_lines),
+                )
+            )
+
+    views_file = repo_root / "sql" / "002_create_gold_views.sql"
+    if views_file.is_file():
+        sql_text = views_file.read_text(encoding="utf-8")
+        view_pattern = re.compile(
+            r"CREATE\s+OR\s+REPLACE\s+(?:SQL\s+SECURITY\s+INVOKER\s+)?"
+            r"VIEW\s+`?(\w+)`?\s+AS\s+(.*?);",
+            re.IGNORECASE | re.DOTALL,
+        )
+        ref_pattern = re.compile(r"\b(?:FROM|JOIN)\s+`?(\w+)`?", re.IGNORECASE)
+        known_tables = {e.name for e in entities}
+        for match in view_pattern.finditer(sql_text):
+            name = match.group(1)
+            body = match.group(2)
+            refs = sorted(
+                {ref for ref in ref_pattern.findall(body) if ref in known_tables}
+            )
+            entities.append(
+                SqlEntityInfo(
+                    name=name,
+                    kind="gold_view",
+                    source_file="sql/002_create_gold_views.sql",
+                    upstream=refs,
+                )
+            )
+
+    return entities
+
+
+def scan_dockerfile(path: Path) -> dict[str, Any]:
+    """Extract base image, exposed port, entrypoint/cmd, and copied assets."""
+    if not path.is_file():
+        return {"exists": False, "path": path.as_posix()}
+    lines = path.read_text(encoding="utf-8").splitlines()
+    base_image = ""
+    exposed: list[str] = []
+    entrypoint = ""
+    copied: list[str] = []
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        upper = line.upper()
+        if upper.startswith("FROM "):
+            base_image = line.split()[1]
+        elif upper.startswith("EXPOSE "):
+            exposed.extend(line.split()[1:])
+        elif upper.startswith(("ENTRYPOINT ", "CMD ")):
+            entrypoint = line
+        elif upper.startswith("COPY "):
+            parts = line.split()
+            if len(parts) >= MIN_WEB_LAYER_PARTS:
+                copied.append(" ".join(parts[1:]))
+    return {
+        "exists": True,
+        "path": path.relative_to(REPO_ROOT).as_posix(),
+        "base_image": base_image,
+        "exposed_ports": exposed,
+        "entrypoint": entrypoint,
+        "copied_assets": copied,
+    }
+
+
+def _files_for(
+    modules: list[ModuleInfo],
+    *,
+    image: str | None = None,
+    layers: set[str] | None = None,
+    module_names: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Return compact file descriptors matching the given filter."""
+    result: list[dict[str, Any]] = []
+    for mod in modules:
+        if image and mod.image != image:
+            continue
+        if layers and mod.layer not in layers:
+            continue
+        if module_names and mod.module not in module_names:
+            continue
+        result.append(
+            {
+                "path": mod.path,
+                "module": mod.module,
+                "layer": mod.layer,
+                "loc": mod.loc,
+                "summary": mod.summary,
+                "classes": mod.classes,
+                "functions": mod.functions,
+            }
+        )
+    return result
+
+
+def build_production_view(
+    modules: list[ModuleInfo],
+    dockerfiles: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Build View 1: Production Deployment DAG centered on the 3 Docker images."""
+    nodes = [
+        {
+            "id": "cicd_acr",
+            "label": "GitHub Actions + ACR",
+            "subtitle": "OIDC Build & Push",
+            "kind": "infra",
+            "group": "CI/CD & Registry",
+            "col": 0,
+            "summary": (
+                "Builds all 3 linux/amd64 Docker images via passwordless Azure "
+                "OIDC, pushes them to Azure Container Registry (:<sha> and "
+                ":latest), and rolls out the Container Apps and Scheduled Job."
+            ),
+            "inputs": ["Git push to main", "pipeline/Dockerfile", "web/*/Dockerfile"],
+            "outputs": ["3 immutable Docker images in ACR"],
+            "rules": [
+                "CI gate (ruff, mypy, pytest) runs on every PR with zero secrets.",
+                "OIDC federated credentials — no long-lived Azure client secrets.",
+            ],
+            "files": [
+                {
+                    "path": ".github/workflows/ci.yml",
+                    "summary": "Lint, format, type-check, and pytest quality gates.",
+                },
+                {
+                    "path": ".github/workflows/build-push-acr.yml",
+                    "summary": (
+                        "Matrix-builds the 3 Docker images and deploys to Azure."
+                    ),
+                },
+            ],
+        },
+        {
+            "id": "kaggle_api",
+            "label": "Kaggle Dataset API",
+            "subtitle": "Upstream Zomato CSV",
+            "kind": "external",
+            "group": "External Sources",
+            "col": 0,
+            "summary": (
+                "Programmatic source for the Zomato global restaurant dataset. "
+                "Checked weekly for version metadata and SHA-256 changes before "
+                "downloading."
+            ),
+            "inputs": ["KAGGLE_USERNAME + KAGGLE_KEY (Key Vault / .env)"],
+            "outputs": ["Raw zomato.csv (latin-1 encoded)"],
+            "rules": [
+                "Never manually downloaded; skipped if checksum is unchanged.",
+            ],
+            "files": _files_for(
+                modules, module_names={"pipeline.ingestion.kaggle_source"}
+            ),
+        },
+        {
+            "id": "img_pipeline",
+            "label": "Image 1: ETL Pipeline",
+            "subtitle": "pipeline/Dockerfile • ACA Job (@weekly)",
+            "kind": "docker",
+            "imageKey": "pipeline",
+            "group": "3 Production Docker Images",
+            "col": 1,
+            "drilldown": "etl_sql",
+            "drilldownLabel": "Open ETL & SQL Lineage →",
+            "summary": (
+                "Independent batch container (job-eatosphere-etl) running weekly "
+                "in Azure Container Apps (or Airflow locally). Ingests raw CSV "
+                "into Bronze, enforces the 15% quarantine gate, upserts Silver "
+                "MySQL tables, and rebuilds Gold views & spatial points."
+            ),
+            "inputs": [
+                "Kaggle API CSV",
+                "config/settings.toml & config/cuisine_map.csv",
+                "MYSQL_PIPELINE_USER (write credentials)",
+            ],
+            "outputs": [
+                "Append-only Bronze files",
+                "Silver MySQL upserts & quarantine audit rows",
+                "Gold views + gold_map_points (SRID 4326)",
+            ],
+            "rules": [
+                "MUST NOT import fastapi, streamlit, sqlalchemy, or web.*.",
+                "Aborts Silver/Gold promotion if rejected_records / read > 15%.",
+                "Runs as UID 50000:0 to match local Airflow container permissions.",
+            ],
+            "dockerfile": dockerfiles["pipeline"],
+            "files": _files_for(modules, image="pipeline"),
+        },
+        {
+            "id": "azure_blob",
+            "label": "Azure Blob (Bronze)",
+            "subtitle": "Append-Only Raw Storage",
+            "kind": "storage",
+            "group": "Shared Data Layer",
+            "col": 2,
+            "summary": (
+                "Immutable raw landing zone storing timestamped ingestion batches "
+                "at <source>/<yyyy-mm-dd>/<batch_id>/<file>. Falls back to local "
+                "data/bronze/ when running offline."
+            ),
+            "inputs": ["Raw CSV bytes + SHA-256 checksum from ETL Pipeline"],
+            "outputs": ["Auditable raw snapshots for replay/debugging"],
+            "rules": [
+                "Append-only — never overwrite historical Bronze batches.",
+            ],
+            "files": _files_for(
+                modules, module_names={"pipeline.ingestion.bronze_storage"}
+            ),
+        },
+        {
+            "id": "mysql_db",
+            "label": "Azure MySQL 8.0",
+            "subtitle": "Silver Tables + Gold Views & Spatial",
+            "kind": "database",
+            "group": "Shared Data Layer",
+            "col": 2,
+            "drilldown": "etl_sql",
+            "drilldownLabel": "Inspect SQL Table/View DAG →",
+            "summary": (
+                "Central relational store (InnoDB, utf8mb4) holding 4 operational "
+                "tables, 6 normalized Silver tables, 1 Gold spatial table "
+                "(SPATIAL INDEX on POINT SRID 4326), and 5 Gold views."
+            ),
+            "inputs": ["Write user: MYSQL_PIPELINE_USER (ETL only)"],
+            "outputs": ["Read-only user: MYSQL_APP_USER (FastAPI only)"],
+            "rules": [
+                "Verified TLS enforced when MYSQL_TLS_ENABLED=TRUE.",
+                "Rebuildable numbered scripts in sql/ (no ALTER migrations).",
+                "Zero direct access from Streamlit — Backend reads only.",
+            ],
+            "files": [
+                {
+                    "path": "sql/000_reset.sql",
+                    "summary": (
+                        "Drops Gold views, Silver tables, and operational tables "
+                        "in FK-safe order."
+                    ),
+                },
+                {
+                    "path": "sql/001_create_tables.sql",
+                    "summary": (
+                        "Creates all 11 tables and seeds source_metadata + "
+                        "15 countries."
+                    ),
+                },
+                {
+                    "path": "sql/002_create_gold_views.sql",
+                    "summary": (
+                        "Creates 5 SQL SECURITY INVOKER Gold analytical & search views."
+                    ),
+                },
+            ],
+        },
+        {
+            "id": "hf_inference",
+            "label": "Hugging Face Inference",
+            "subtitle": "Optional Cloud LLM (Qwen3-32B)",
+            "kind": "external",
+            "group": "External Sources",
+            "col": 2,
+            "summary": (
+                "Optional Tier-1 natural-language parser via HF Inference "
+                "(temperature=0, 5s timeout, 256 max tokens). Grounded with live "
+                "DB vocabulary and automatically falls back to local ONNX."
+            ),
+            "inputs": ["Grounded system prompt + user query (<=500 chars)"],
+            "outputs": ["Constrained SearchParams JSON (never SQL)"],
+            "rules": [
+                "Never generates SQL; strict Pydantic extra='forbid' validation.",
+            ],
+            "files": _files_for(
+                modules, module_names={"web.backend.services.nlp_adapter"}
+            ),
+        },
+        {
+            "id": "img_backend",
+            "label": "Image 2: FastAPI Backend",
+            "subtitle": "web/backend/Dockerfile • Port 8000",
+            "kind": "docker",
+            "imageKey": "backend",
+            "group": "3 Production Docker Images",
+            "col": 3,
+            "drilldown": "nl_search",
+            "drilldownLabel": "Open NL Search & API Flow →",
+            "summary": (
+                "Independent 3-tier REST API container (ca-eatosphere-backend: "
+                "Routers -> Services -> Repositories). Pre-bakes the local "
+                "all-MiniLM-L6-v2 ONNX model into the image for $0 semantic search."
+            ),
+            "inputs": [
+                "HTTP requests on :8000 (/api/*)",
+                "MYSQL_APP_USER (read-only)",
+                "Pre-baked ONNX model + optional HF_API_KEY",
+            ],
+            "outputs": ["Typed Pydantic JSON responses (search, map, meta, pipeline)"],
+            "rules": [
+                "SQL lives ONLY in repositories/ (no pymysql in routers/services).",
+                "Plain def routes for PyMySQL; parameterized %(name)s queries only.",
+                "MUST NOT import streamlit, airflow, sqlalchemy, or pipeline.*.",
+            ],
+            "dockerfile": dockerfiles["backend"],
+            "files": _files_for(modules, image="backend"),
+        },
+        {
+            "id": "img_streamlit",
+            "label": "Image 3: Streamlit UI",
+            "subtitle": "web/streamlit/Dockerfile • Port 8501",
+            "kind": "docker",
+            "imageKey": "streamlit",
+            "group": "3 Production Docker Images",
+            "col": 4,
+            "drilldown": "code_ast",
+            "drilldownLabel": "Open Code Import DAG →",
+            "summary": (
+                "Independent presentation container (ca-eatosphere-streamlit) "
+                "serving 7 pages in the Editorial Paper & Ink theme. Holds zero "
+                "DB credentials and talks only to FastAPI via api_client.py."
+            ),
+            "inputs": [
+                "STREAMLIT_BACKEND_URL (HTTP to FastAPI :8000)",
+                "Browser user interactions on :8501",
+            ],
+            "outputs": ["Interactive cards, maps, charts, NL search, and status UI"],
+            "rules": [
+                "Zero DB credentials; never imports pymysql, pipeline, or backend.",
+                "Only api_client.py may import httpx/requests.",
+                "Never uses st.secrets; raw HTML blocked except card_styles.py.",
+            ],
+            "dockerfile": dockerfiles["streamlit"],
+            "files": _files_for(modules, image="streamlit"),
+        },
+        {
+            "id": "end_user",
+            "label": "End User Browser",
+            "subtitle": "Desktop & Mobile (375px+)",
+            "kind": "external",
+            "group": "Consumers",
+            "col": 5,
+            "summary": (
+                "Diners, analysts, and team members exploring global restaurants, "
+                "interactive maps, natural-language search, destination guides, "
+                "and pipeline freshness telemetry."
+            ),
+            "inputs": ["HTTPS to Azure Container Apps Ingress (:8501)"],
+            "outputs": ["Structured filters, map clicks, and NL prompts"],
+            "rules": [
+                "Every map/chart is paired with an accessible table equivalent.",
+            ],
+            "files": [],
+        },
+    ]
+
+    edges = [
+        {"from": "cicd_acr", "to": "img_pipeline", "label": "build & deploy"},
+        {"from": "cicd_acr", "to": "img_backend", "label": "build & deploy"},
+        {"from": "cicd_acr", "to": "img_streamlit", "label": "build & deploy"},
+        {"from": "kaggle_api", "to": "img_pipeline", "label": "weekly CSV fetch"},
+        {"from": "img_pipeline", "to": "azure_blob", "label": "append Bronze"},
+        {"from": "img_pipeline", "to": "mysql_db", "label": "PyMySQL RW"},
+        {"from": "mysql_db", "to": "img_backend", "label": "PyMySQL RO"},
+        {
+            "from": "hf_inference",
+            "to": "img_backend",
+            "label": "optional JSON",
+            "style": "dashed",
+        },
+        {"from": "img_backend", "to": "img_streamlit", "label": "HTTP /api/*"},
+        {"from": "img_streamlit", "to": "end_user", "label": "Web UI :8501"},
+    ]
+
+    return {
+        "id": "production",
+        "title": "Production Deployment (3 Docker Images)",
+        "description": (
+            "Start here: how EatoSphere runs in production as 3 independent "
+            "Docker images connected only through explicit storage and HTTP "
+            "boundaries."
+        ),
+        "nodes": nodes,
+        "edges": edges,
+    }
+
+
+def build_etl_sql_view(
+    modules: list[ModuleInfo],
+    sql_entities: list[SqlEntityInfo],
+) -> dict[str, Any]:
+    """Build View 2: dbt-style ETL Medallion & SQL Table/View Lineage DAG."""
+    nodes: list[dict[str, Any]] = [
+        {
+            "id": "etl_extract",
+            "label": "Kaggle Extract & Checksum",
+            "subtitle": "pipeline/ingestion/",
+            "kind": "etl",
+            "group": "1. Bronze Ingestion",
+            "col": 0,
+            "summary": (
+                "Checks Kaggle dataset version metadata and SHA-256 checksum. "
+                "Skips unchanged datasets or streams new CSVs into Bronze."
+            ),
+            "inputs": ["Kaggle API", "config/settings.toml"],
+            "outputs": ["Bronze CSV batch + SHA-256 hash"],
+            "rules": ["Idempotent change detection before any DB write."],
+            "files": _files_for(modules, image="pipeline", layers={"ingestion"}),
+        },
+        {
+            "id": "etl_transform",
+            "label": "Standardize & Validate",
+            "subtitle": "pipeline/transform/ + quality/",
+            "kind": "etl",
+            "group": "2. Transform & 15% Gate",
+            "col": 1,
+            "summary": (
+                "Repairs mojibake, maps cuisines via config/cuisine_map.csv, "
+                "converts costs to Decimal USD, sets 0-ratings to NULL, validates "
+                "coordinates, and enforces the 15% quarantine quality gate."
+            ),
+            "inputs": ["Raw Bronze CSV rows", "config/cuisine_map.csv"],
+            "outputs": ["Clean Silver records + quarantined reject rows"],
+            "rules": [
+                "Aborts Silver/Gold promotion if rejected / read > 15%.",
+                "Money uses Decimal (never float); unrated stored as NULL.",
+            ],
+            "files": _files_for(
+                modules, image="pipeline", layers={"transform", "quality"}
+            ),
+        },
+        {
+            "id": "etl_silver_load",
+            "label": "Silver Incremental Upsert",
+            "subtitle": "pipeline/load/silver_loader.py",
+            "kind": "etl",
+            "group": "2. Transform & 15% Gate",
+            "col": 2,
+            "summary": (
+                "Upserts normalized records into MySQL Silver tables on "
+                "(source_id, source_restaurant_id), skipping unchanged "
+                "record_hash rows and advancing last_seen_batch_id."
+            ),
+            "inputs": ["Validated Silver records + run/batch metadata"],
+            "outputs": ["Normalized Silver tables + data_quality_issues"],
+            "rules": ["Parameterized PyMySQL queries only; never pandas.to_sql."],
+            "files": _files_for(
+                modules,
+                module_names={
+                    "pipeline.load.db",
+                    "pipeline.load.run_repository",
+                    "pipeline.load.silver_loader",
+                },
+            ),
+        },
+    ]
+
+    edges: list[dict[str, Any]] = [
+        {"from": "etl_extract", "to": "etl_transform", "label": "raw CSV rows"},
+        {"from": "etl_transform", "to": "etl_silver_load", "label": "passed <=15%"},
+    ]
+
+    sql_summaries: dict[str, str] = {
+        "source_metadata": (
+            "Catalog of data sources, attribution, and license (Zomato CC0 1.0)."
+        ),
+        "pipeline_runs": (
+            "Tracks every ETL execution status, duration, and quality gate outcome."
+        ),
+        "ingestion_batches": (
+            "Records each Bronze batch checksum, file path, and row counts."
+        ),
+        "data_quality_issues": (
+            "Quarantine table storing rejected/warning rows with rule_name & JSON."
+        ),
+        "countries": (
+            "Reference table of 15 countries with ISO code and ISO 4217 currency."
+        ),
+        "cities": "Normalized cities linked to countries.",
+        "locations": "Normalized localities & addresses linked to cities.",
+        "cuisines": "Canonical cuisine vocabulary with parent cuisine_group.",
+        "restaurants": (
+            "Core Silver restaurant entity with Decimal USD cost, NULL unrated "
+            "ratings, and record_hash."
+        ),
+        "restaurant_cuisines": (
+            "Many-to-many bridge linking restaurants to canonical cuisines."
+        ),
+        "gold_map_points": (
+            "Spatial Gold table with POINT SRID 4326 + SPATIAL INDEX refreshed "
+            "by gold_loader.py."
+        ),
+        "gold_restaurant_search": (
+            "Primary denormalized Gold view powering FastAPI search and NL search."
+        ),
+        "gold_city_cuisine_stats": (
+            "Gold aggregation view of counts & ratings per city and cuisine."
+        ),
+        "gold_locality_cost": (
+            "Gold aggregation view of average cost for two (local & USD)."
+        ),
+        "gold_rating_distribution": (
+            "Gold view bucketing rated vs. Unrated venues for analytics charts."
+        ),
+        "gold_geographic_coverage": (
+            "Gold view summarizing country/city coverage and geolocated counts."
+        ),
+    }
+
+    kind_to_col = {
+        "operational": 3,
+        "silver": 3,
+        "gold_table": 4,
+        "gold_view": 4,
+    }
+    kind_to_group = {
+        "operational": "3. Operational Tables (MySQL)",
+        "silver": "3. Silver Normalized Tables (MySQL)",
+        "gold_table": "4. Gold Spatial & Views (MySQL)",
+        "gold_view": "4. Gold Spatial & Views (MySQL)",
+    }
+
+    sql_names = {e.name for e in sql_entities}
+    for ent in sql_entities:
+        node_id = f"sql_{ent.name}"
+        subtitle = (
+            f"SQL View • {ent.source_file}"
+            if ent.kind == "gold_view"
+            else f"{ent.columns_count} cols • {ent.source_file}"
+        )
+        nodes.append(
+            {
+                "id": node_id,
+                "label": ent.name,
+                "subtitle": subtitle,
+                "kind": ent.kind,
+                "group": kind_to_group[ent.kind],
+                "col": kind_to_col[ent.kind],
+                "summary": sql_summaries.get(
+                    ent.name,
+                    f"Auto-discovered SQL {ent.kind} from {ent.source_file}.",
+                ),
+                "inputs": ent.upstream or ["Seeded / loaded by Silver upsert"],
+                "outputs": (
+                    ["Queried read-only by FastAPI repositories"]
+                    if ent.kind.startswith("gold")
+                    else ["Feeds downstream Gold views & spatial table"]
+                ),
+                "rules": (
+                    ["SQL SECURITY INVOKER view; rebuilt by gold_loader.py."]
+                    if ent.kind == "gold_view"
+                    else ["InnoDB, utf8mb4_0900_ai_ci."]
+                ),
+                "files": [{"path": ent.source_file, "summary": subtitle}],
+            }
+        )
+        if ent.kind in {"operational", "silver"}:
+            edges.append(
+                {
+                    "from": "etl_silver_load",
+                    "to": node_id,
+                    "label": "upsert" if ent.kind == "silver" else "audit log",
+                }
+            )
+        for up in ent.upstream:
+            if up in sql_names:
+                edges.append(
+                    {
+                        "from": f"sql_{up}",
+                        "to": node_id,
+                        "label": "SQL JOIN" if ent.kind.startswith("gold") else "FK",
+                    }
+                )
+
+    return {
+        "id": "etl_sql",
+        "title": "ETL & SQL Lineage (dbt-style)",
+        "description": (
+            "Auto-synced data lineage from Kaggle ingestion through the 15% "
+            "quality gate into Silver normalized tables and Gold views & spatial "
+            "index."
+        ),
+        "nodes": nodes,
+        "edges": edges,
+    }
+
+
+def build_nl_search_view(modules: list[ModuleInfo]) -> dict[str, Any]:
+    """Build View 3: Constrained Natural-Language Search & Parameterized SQL Flow."""
+    nodes = [
+        {
+            "id": "nl_ui",
+            "label": "NL Search Page",
+            "subtitle": "web/streamlit/pages/nl_search.py",
+            "kind": "ui",
+            "group": "Image 3: Streamlit",
+            "col": 0,
+            "summary": (
+                "Captures the user's English prompt (and previous_params for "
+                "stateless follow-ups), calls api_client.py, and displays "
+                "transparent interpreted filters alongside restaurant cards."
+            ),
+            "inputs": ["User prompt (1-500 chars)", "Optional previous_params"],
+            "outputs": ["POST /api/search/nl via api_client.py"],
+            "rules": ["Zero DB access; untrusted text escaped before display."],
+            "files": _files_for(
+                modules,
+                module_names={
+                    "web.streamlit.pages.nl_search",
+                    "web.streamlit.api_client",
+                },
+            ),
+        },
+        {
+            "id": "nl_router",
+            "label": "FastAPI Search Router",
+            "subtitle": "POST /api/search/nl",
+            "kind": "api",
+            "group": "Image 2: FastAPI Routers",
+            "col": 1,
+            "summary": (
+                "Validates the HTTP body against NLSearchRequest (extra='forbid', "
+                "max 500 chars) and delegates to SearchService."
+            ),
+            "inputs": ["NLSearchRequest JSON"],
+            "outputs": ["NLSearchResponseOut JSON"],
+            "rules": ["Plain def route (never async def with PyMySQL)."],
+            "files": _files_for(
+                modules,
+                module_names={
+                    "web.backend.routers.search",
+                    "web.backend.schemas.nlp",
+                },
+            ),
+        },
+        {
+            "id": "nl_service",
+            "label": "SearchService",
+            "subtitle": "Rate Limit • Orchestration • Follow-up",
+            "kind": "service",
+            "group": "Image 2: FastAPI Services",
+            "col": 2,
+            "summary": (
+                "Enforces the 30 req/min sliding-window rate limit, loads live DB "
+                "vocabulary, tries HuggingFaceAdapter first with fallback to "
+                "RuleBasedParser + ONNX, merges follow-ups, and logs safely."
+            ),
+            "inputs": ["NLSearchRequest", "client_key"],
+            "outputs": ["Validated SearchParams -> RestaurantFilter"],
+            "rules": [
+                "Truncates logged queries to 220 chars (QUERY_LOG_MAX_CHARS).",
+                "Never imports pymysql directly.",
+            ],
+            "files": _files_for(
+                modules,
+                module_names={
+                    "web.backend.services.search_service",
+                    "web.backend.services.rate_limiter",
+                },
+            ),
+        },
+        {
+            "id": "nl_vocab",
+            "label": "MetaRepository (Vocabulary)",
+            "subtitle": "Live DB Countries, Cities & Cuisines",
+            "kind": "repo",
+            "group": "Image 2: Repositories",
+            "col": 2,
+            "summary": (
+                "Queries live MySQL (ordered by restaurant_count DESC) to produce "
+                "a VocabularySnapshot so both the LLM prompt and ONNX matcher "
+                "always know what exists in the database."
+            ),
+            "inputs": ["MySQL countries, cities, locations, cuisines"],
+            "outputs": ["VocabularySnapshot"],
+            "rules": ["Read-only MYSQL_APP_USER connection."],
+            "files": _files_for(
+                modules, module_names={"web.backend.repositories.meta_repository"}
+            ),
+        },
+        {
+            "id": "nl_llm",
+            "label": "Tier 1: HuggingFaceAdapter",
+            "subtitle": "Optional Cloud LLM (Qwen3-32B)",
+            "kind": "nlp",
+            "group": "Constrained NLP Parsers",
+            "col": 3,
+            "summary": (
+                "Sends nl_search_prompt.txt grounded with top-120 cities/cuisines "
+                "(temperature=0, 5s timeout, LRU+TTL cache). Strips <think> tags "
+                "and validates raw JSON against SearchParams."
+            ),
+            "inputs": ["User query + VocabularySnapshot"],
+            "outputs": ["SearchParams (or raises NLPProviderError -> fallback)"],
+            "rules": ["Never generates SQL; strict Pydantic extra='forbid'."],
+            "files": [
+                *_files_for(modules, module_names={"web.backend.services.nlp_adapter"}),
+                {
+                    "path": "web/backend/services/prompts/nl_search_prompt.txt",
+                    "summary": (
+                        "Versioned system prompt constraining LLM output to "
+                        "SearchParams JSON."
+                    ),
+                },
+            ],
+        },
+        {
+            "id": "nl_onnx",
+            "label": "Tier 2: Rule + ONNX Semantic",
+            "subtitle": "all-MiniLM-L6-v2 • Always-On $0",
+            "kind": "nlp",
+            "group": "Constrained NLP Parsers",
+            "col": 3,
+            "summary": (
+                "Deterministic regex extracts exact locations, cuisines, ratings, "
+                "and budgets; pre-baked local ONNX embeddings classify dish "
+                "intent, price vibes, and off-topic queries via cosine similarity."
+            ),
+            "inputs": ["User query + VocabularySnapshot + cuisine_map.csv"],
+            "outputs": ["SearchParams"],
+            "rules": [
+                "Runs 100% locally in-process with zero external API cost.",
+                "Rejects off-topic prompts before extracting generic tokens.",
+            ],
+            "files": _files_for(
+                modules,
+                module_names={
+                    "web.backend.services.hf_semantic_matcher",
+                    "web.backend.services.nlp_adapter",
+                },
+            ),
+        },
+        {
+            "id": "nl_validate",
+            "label": "validate_against_vocabulary",
+            "subtitle": "Whitelist & Alias Normalization",
+            "kind": "service",
+            "group": "Validation Gate",
+            "col": 4,
+            "summary": (
+                "Normalizes aliases/synonyms and drops any extracted country, "
+                "city, locality, or cuisine not present in our real database. "
+                "Sets needs_clarification if nothing valid remains."
+            ),
+            "inputs": ["Raw SearchParams + full VocabularySnapshot"],
+            "outputs": ["Whitelisted SearchParams"],
+            "rules": ["Guarantees zero hallucinated filter values reach SQL."],
+            "files": _files_for(
+                modules, module_names={"web.backend.services.nlp_adapter"}
+            ),
+        },
+        {
+            "id": "nl_repo",
+            "label": "RestaurantRepository",
+            "subtitle": "Parameterized SQL + JSON_TABLE",
+            "kind": "repo",
+            "group": "Image 2: Repositories",
+            "col": 5,
+            "summary": (
+                "Executes fixed, hand-written parameterized SQL "
+                "(_RESTAURANT_SEARCH_SQL) against gold_restaurant_search using "
+                "%(name)s placeholders and MySQL JSON_TABLE for cuisines."
+            ),
+            "inputs": ["RestaurantFilter (from validated SearchParams)"],
+            "outputs": ["(list[RestaurantOut], total_count)"],
+            "rules": ["Parameterized %(name)s queries only — zero SQL concat."],
+            "files": _files_for(
+                modules,
+                module_names={
+                    "web.backend.repositories.restaurant_repository",
+                    "web.backend.repositories.db",
+                },
+            ),
+        },
+    ]
+
+    edges = [
+        {"from": "nl_ui", "to": "nl_router", "label": "HTTP POST"},
+        {"from": "nl_router", "to": "nl_service", "label": "NLSearchRequest"},
+        {"from": "nl_vocab", "to": "nl_service", "label": "VocabularySnapshot"},
+        {"from": "nl_service", "to": "nl_llm", "label": "1. try LLM"},
+        {
+            "from": "nl_service",
+            "to": "nl_onnx",
+            "label": "2. fallback ($0)",
+            "style": "dashed",
+        },
+        {"from": "nl_llm", "to": "nl_validate", "label": "SearchParams"},
+        {"from": "nl_onnx", "to": "nl_validate", "label": "SearchParams"},
+        {"from": "nl_validate", "to": "nl_repo", "label": "RestaurantFilter"},
+    ]
+
+    return {
+        "id": "nl_search",
+        "title": "NL Search & API Flow",
+        "description": (
+            "How a natural-language prompt moves from Streamlit through "
+            "constrained LLM / local ONNX vector classification into safe "
+            "parameterized SQL."
+        ),
+        "nodes": nodes,
+        "edges": edges,
+    }
+
+
+def build_code_ast_view(modules: list[ModuleInfo]) -> dict[str, Any]:
+    """Build View 4: Live Auto-Synced Python Module Import DAG from AST."""
+    layer_col_map: dict[str, int] = {
+        "dags": 0,
+        "ingestion": 1,
+        "transform": 2,
+        "quality": 2,
+        "load": 3,
+        "routers": 0,
+        "services": 1,
+        "repositories": 2,
+        "schemas": 3,
+        "pages": 0,
+        "components": 1,
+        "core": 4,
+    }
+
+    image_rules: dict[str, list[str]] = {
+        "pipeline": [
+            "MUST NOT import fastapi, streamlit, sqlalchemy, or web.*.",
+            "Only pipeline/settings.py may read os.environ or settings.toml.",
+        ],
+        "backend": [
+            "MUST NOT import streamlit, airflow, sqlalchemy, or pipeline.*.",
+            "routers/ & services/ MUST NOT import pymysql (repositories/ only).",
+            "Only web/backend/settings.py may read os.environ or settings.toml.",
+        ],
+        "streamlit": [
+            "MUST NOT import pymysql, sqlalchemy, pipeline.*, or web.backend.*.",
+            "Only api_client.py may import httpx/requests.",
+            "Only web/streamlit/settings.py may read os.environ or settings.toml.",
+        ],
+    }
+
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    mod_by_name = {m.module: m for m in modules}
+
+    for mod in modules:
+        short_name = mod.module.split(".")[-1]
+        nodes.append(
+            {
+                "id": f"mod_{mod.module}",
+                "label": short_name,
+                "subtitle": f"{mod.image}/{mod.layer} • {mod.loc} LOC",
+                "kind": f"code_{mod.image}",
+                "imageKey": mod.image,
+                "group": f"{mod.image.title()} • {mod.layer}",
+                "col": layer_col_map.get(mod.layer, 3),
+                "summary": mod.summary,
+                "inputs": [f"Imports: {', '.join(mod.internal_imports) or 'none'}"],
+                "outputs": [
+                    f"Classes: {', '.join(mod.classes) or 'none'}",
+                    f"Functions: {', '.join(mod.functions[:8]) or 'none'}",
+                ],
+                "externalLibs": mod.external_imports,
+                "rules": image_rules.get(mod.image, []),
+                "files": [
+                    {
+                        "path": mod.path,
+                        "module": mod.module,
+                        "layer": mod.layer,
+                        "loc": mod.loc,
+                        "summary": mod.summary,
+                        "classes": mod.classes,
+                        "functions": mod.functions,
+                    }
+                ],
+            }
+        )
+        for target in mod.internal_imports:
+            if target in mod_by_name:
+                edges.append(
+                    {
+                        "from": f"mod_{mod.module}",
+                        "to": f"mod_{target}",
+                        "label": "imports",
+                    }
+                )
+
+    return {
+        "id": "code_ast",
+        "title": "Code Module DAG (Live AST)",
+        "description": (
+            "100% auto-generated from Python AST imports across pipeline/, "
+            "web/backend/, and web/streamlit/. Filter by Docker image to inspect "
+            "exact file dependencies and verify zero cross-image coupling."
+        ),
+        "nodes": nodes,
+        "edges": edges,
+    }
+
+
+def render_html(payload: dict[str, Any], template_path: Path = TEMPLATE_PATH) -> str:
+    """Render the self-contained interactive HTML explorer."""
+    template = template_path.read_text(encoding="utf-8")
+    data_json = json.dumps(payload, indent=2).replace("</", "<\\/")
+    return template.replace("__GRAPH_DATA_JSON__", data_json)
+
+
+def generate_explorer(
+    repo_root: Path = REPO_ROOT,
+    output_path: Path = DEFAULT_OUTPUT_PATH,
+) -> dict[str, Any]:
+    """Scan the repository and write the self-contained HTML DAG explorer."""
+    modules = scan_python_modules(repo_root)
+    sql_entities = scan_sql_lineage(repo_root)
+    dockerfiles = {
+        key: scan_dockerfile(repo_root / path.relative_to(REPO_ROOT))
+        for key, path in DOCKERFILE_MAP.items()
+    }
+
+    payload: dict[str, Any] = {
+        "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        "stats": {
+            "docker_images": len(dockerfiles),
+            "python_modules": len(modules),
+            "sql_entities": len(sql_entities),
+        },
+        "views": [
+            build_production_view(modules, dockerfiles),
+            build_etl_sql_view(modules, sql_entities),
+            build_nl_search_view(modules),
+            build_code_ast_view(modules),
+        ],
+        "modules": [asdict(m) for m in modules],
+    }
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(render_html(payload), encoding="utf-8", newline="\n")
+    return payload
+
+
+def main() -> None:
+    """CLI entrypoint for regenerating docs/architecture-explorer.html."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    payload = generate_explorer()
+    stats = payload["stats"]
+    logger.info(
+        "Generated %s (%d images, %d modules, %d SQL entities)",
+        DEFAULT_OUTPUT_PATH.relative_to(REPO_ROOT).as_posix(),
+        stats["docker_images"],
+        stats["python_modules"],
+        stats["sql_entities"],
+    )
+
+
+if __name__ == "__main__":
+    main()

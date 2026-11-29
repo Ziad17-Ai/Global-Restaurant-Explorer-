@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EatoSphere — Interactive Architecture DAG</title>
+<style>
+  :root {
+    --bg: #f8f7f4;
+    --surface: #ffffff;
+    --surface-2: #f1efe9;
+    --border: #e2ded5;
+    --text: #1c1917;
+    --text-muted: #57534e;
+    --accent: #0f766e;
+    --accent-soft: #ccfbf1;
+    --upstream: #d97706;
+    --upstream-soft: #fef3c7;
+    --downstream: #4f46e5;
+    --downstream-soft: #e0e7ff;
+    --docker: #0369a1;
+    --docker-bg: #e0f2fe;
+    --etl: #047857;
+    --etl-bg: #d1fae5;
+    --sql-silver: #7c3aed;
+    --sql-silver-bg: #ede9fe;
+    --sql-gold: #b45309;
+    --sql-gold-bg: #fef3c7;
+    --sql-op: #475569;
+    --sql-op-bg: #f1f5f9;
+    --nlp: #be185d;
+    --nlp-bg: #fce7f3;
+    --edge: #94a3b8;
+    --dot: #d6d3cb;
+    --shadow: 0 2px 8px rgba(28, 25, 23, 0.08);
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  [data-theme="dark"] {
+    --bg: #111317;
+    --surface: #181c22;
+    --surface-2: #222730;
+    --border: #2e3440;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --accent: #2dd4bf;
+    --accent-soft: #134e4a;
+    --upstream: #fbbf24;
+    --upstream-soft: #451a03;
+    --downstream: #818cf8;
+    --downstream-soft: #1e1b4b;
+    --docker: #38bdf8;
+    --docker-bg: #0c4a6e;
+    --etl: #34d399;
+    --etl-bg: #064e3b;
+    --sql-silver: #a78bfa;
+    --sql-silver-bg: #2e1065;
+    --sql-gold: #fbbf24;
+    --sql-gold-bg: #451a03;
+    --sql-op: #94a3b8;
+    --sql-op-bg: #1e293b;
+    --nlp: #f472b6;
+    --nlp-bg: #500724;
+    --edge: #475569;
+    --dot: #262b35;
+    --shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Header */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--accent); color: #fff;
+    display: grid; place-items: center;
+    font-weight: 700; font-size: 14px;
+  }
+  .brand h1 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand .sub { font-size: 11px; color: var(--text-muted); }
+
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    padding: 6px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tab:hover { color: var(--text); border-color: var(--accent); }
+  .tab.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+
+  .header-actions { display: flex; align-items: center; gap: 8px; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* Workspace layout */
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 260px 1fr 370px;
+    min-height: 0;
+  }
+  @media (max-width: 1100px) {
+    .workspace { grid-template-columns: 220px 1fr 320px; }
+  }
+  @media (max-width: 820px) {
+    .workspace { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
+    aside.sidebar { display: none; }
+  }
+
+  /* Left Sidebar */
+  aside.sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sidebar-top { padding: 10px; border-bottom: 1px solid var(--border); }
+  .search-input {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 12px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .image-filters {
+    display: none;
+    gap: 4px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+  }
+  .image-filters.visible { display: flex; }
+  .pill {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .tree { flex: 1; overflow-y: auto; padding: 8px 6px; }
+  .tree-group { margin-bottom: 10px; }
+  .tree-group-title {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    padding: 4px 8px;
+  }
+  .tree-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .tree-item:hover { background: var(--surface-2); }
+  .tree-item.selected { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .dot-badge { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* Center Canvas */
+  main.canvas-wrap {
+    position: relative;
+    overflow: hidden;
+    background-color: var(--bg);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    cursor: grab;
+  }
+  main.canvas-wrap:active { cursor: grabbing; }
+  svg#dag { width: 100%; height: 100%; display: block; }
+
+  .canvas-banner {
+    position: absolute;
+    top: 12px; left: 12px; right: 12px;
+    pointer-events: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    z-index: 10;
+  }
+  .view-blurb {
+    pointer-events: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+    max-width: 520px;
+    box-shadow: var(--shadow);
+  }
+  .view-blurb h2 { font-size: 13px; margin-bottom: 2px; }
+  .view-blurb p { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+
+  .canvas-controls {
+    pointer-events: auto;
+    display: flex;
+    gap: 5px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 5px;
+    border-radius: 8px;
+    box-shadow: var(--shadow);
+    flex-wrap: wrap;
+  }
+
+  .legend {
+    position: absolute;
+    bottom: 12px; left: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    display: flex;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--text-muted);
+    box-shadow: var(--shadow);
+    z-index: 10;
+    flex-wrap: wrap;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+  /* SVG Graph Elements */
+  .edge-path {
+    fill: none;
+    stroke: var(--edge);
+    stroke-width: 1.8;
+    transition: opacity 0.18s, stroke 0.18s, stroke-width 0.18s;
+  }
+  .edge-path.dashed { stroke-dasharray: 5 4; }
+  .edge-path.dim { opacity: 0.15; }
+  .edge-path.upstream { stroke: var(--upstream); stroke-width: 2.6; opacity: 1; }
+  .edge-path.downstream { stroke: var(--downstream); stroke-width: 2.6; opacity: 1; }
+  .edge-label {
+    font-size: 10px;
+    fill: var(--text-muted);
+    font-family: var(--font-mono);
+    pointer-events: none;
+  }
+  .edge-label.dim { opacity: 0.15; }
+
+  .node-g { cursor: pointer; transition: opacity 0.18s; }
+  .node-g.dim { opacity: 0.22; }
+  .node-rect {
+    rx: 10; ry: 10;
+    fill: var(--surface);
+    stroke: var(--border);
+    stroke-width: 1.8;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.06));
+    transition: stroke 0.15s, stroke-width 0.15s;
+  }
+  .node-g:hover .node-rect { stroke: var(--accent); stroke-width: 2.4; }
+  .node-g.selected .node-rect { stroke: var(--accent); stroke-width: 3; }
+  .node-g.upstream .node-rect { stroke: var(--upstream); stroke-width: 2.6; }
+  .node-g.downstream .node-rect { stroke: var(--downstream); stroke-width: 2.6; }
+  .node-stripe { rx: 3; ry: 3; }
+  .node-title { font-size: 12.5px; font-weight: 700; fill: var(--text); }
+  .node-sub { font-size: 10px; fill: var(--text-muted); font-family: var(--font-mono); }
+
+  /* Right Inspector */
+  aside.inspector {
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 16px;
+    min-height: 0;
+  }
+  .insp-empty {
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.6;
+    padding: 20px 8px;
+  }
+  .insp-badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 3px 8px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+  }
+  .insp-title { font-size: 18px; font-weight: 700; margin-bottom: 2px; }
+  .insp-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    margin-bottom: 12px;
+  }
+  .insp-summary {
+    font-size: 13px;
+    line-height: 1.55;
+    background: var(--surface-2);
+    border-left: 3px solid var(--accent);
+    padding: 10px 12px;
+    border-radius: 0 6px 6px 0;
+    margin-bottom: 14px;
+  }
+  .insp-section { margin-bottom: 14px; }
+  .insp-section h3 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+  .insp-list { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .insp-list li {
+    font-size: 12px;
+    line-height: 1.4;
+    padding: 5px 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    cursor: pointer;
+    font-family: var(--font-mono);
+  }
+  .chip.up { border-color: var(--upstream); background: var(--upstream-soft); }
+  .chip.down { border-color: var(--downstream); background: var(--downstream-soft); }
+  .chip:hover { filter: brightness(0.95); }
+
+  .file-card {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    border-radius: 6px;
+    padding: 7px 9px;
+    margin-bottom: 6px;
+  }
+  .file-path {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    word-break: break-all;
+  }
+  .file-desc { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; line-height: 1.35; }
+  .file-meta { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); margin-top: 4px; }
+
+  .drill-btn {
+    width: 100%;
+    padding: 8px 12px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-bottom: 14px;
+  }
+  .drill-btn:hover { opacity: 0.92; }
+
+  footer.status {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 5px 14px;
+    font-size: 11px;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  code { font-family: var(--font-mono); font-size: 11px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">ES</div>
+    <div>
+      <h1>EatoSphere — Interactive Architecture DAG</h1>
+      <div class="sub" id="repoStats">Loading repository graph...</div>
+    </div>
+  </div>
+  <div class="tabs" id="viewTabs"></div>
+  <div class="header-actions">
+    <button class="btn" id="themeToggle" title="Toggle light/dark theme">Dark Mode</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <input class="search-input" id="searchBox" type="search" placeholder="Filter nodes, files, tables..." />
+      <div class="image-filters" id="imageFilters">
+        <button class="pill active" data-img="all">All Images</button>
+        <button class="pill" data-img="pipeline">Pipeline</button>
+        <button class="pill" data-img="backend">Backend</button>
+        <button class="pill" data-img="streamlit">Streamlit</button>
+      </div>
+    </div>
+    <div class="tree" id="nodeTree"></div>
+  </aside>
+
+  <main class="canvas-wrap" id="canvasWrap">
+    <div class="canvas-banner">
+      <div class="view-blurb">
+        <h2 id="viewTitle"></h2>
+        <p id="viewDesc"></p>
+      </div>
+      <div class="canvas-controls">
+        <button class="btn active" id="modeAll" title="Show full DAG">All</button>
+        <button class="btn" id="modeLineage" title="dbt +node+ lineage">Lineage (+/-)</button>
+        <button class="btn" id="modeUp" title="dbt +node upstream">+Up</button>
+        <button class="btn" id="modeDown" title="dbt node+ downstream">Down+</button>
+        <button class="btn" id="zoomIn" title="Zoom in">+</button>
+        <button class="btn" id="zoomOut" title="Zoom out">-</button>
+        <button class="btn" id="fitBtn" title="Fit to screen">Fit</button>
+      </div>
+    </div>
+
+    <svg id="dag">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--edge)" />
+        </marker>
+        <marker id="arrow-up" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--upstream)" />
+        </marker>
+        <marker id="arrow-down" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--downstream)" />
+        </marker>
+      </defs>
+      <g id="viewport"></g>
+    </svg>
+
+    <div class="legend">
+      <span><i class="dot-badge" style="background:var(--accent)"></i> Selected</span>
+      <span><i class="dot-badge" style="background:var(--upstream)"></i> Upstream (+node)</span>
+      <span><i class="dot-badge" style="background:var(--downstream)"></i> Downstream (node+)</span>
+      <span>Scroll to zoom • Drag canvas to pan • Esc clears selection</span>
+    </div>
+  </main>
+
+  <aside class="inspector" id="inspector">
+    <div class="insp-empty">
+      Click any node in the DAG to inspect its role, inputs/outputs, real source files, and architecture rules.
+    </div>
+  </aside>
+</div>
+
+<footer class="status">
+  <span id="syncMeta">Auto-synced</span>
+  <span>Re-sync after moving/editing files: <code>python scripts/generate_architecture_dag.py</code></span>
+</footer>
+
+<script>
+const GRAPH_DATA = __GRAPH_DATA_JSON__;
+
+const KIND_STYLE = {
+  docker:         { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "Docker Image" },
+  infra:          { color: "var(--sql-op)",     bg: "var(--sql-op-bg)",     label: "CI/CD & Infra" },
+  external:       { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "External" },
+  storage:        { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "Bronze Storage" },
+  database:       { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "MySQL 8.0" },
+  etl:            { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "ETL Stage" },
+  operational:    { color: "var(--sql-op)",     bg: "var(--sql-op-bg)",     label: "Operational Table" },
+  silver:         { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "Silver Table" },
+  gold_table:     { color: "var(--sql-gold)",   bg: "var(--sql-gold-bg)",   label: "Gold Spatial Table" },
+  gold_view:      { color: "var(--sql-gold)",   bg: "var(--sql-gold-bg)",   label: "Gold View" },
+  ui:             { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "Streamlit UI" },
+  api:            { color: "var(--accent)",     bg: "var(--accent-soft)",   label: "FastAPI Router" },
+  service:        { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "Service Layer" },
+  nlp:            { color: "var(--nlp)",        bg: "var(--nlp-bg)",        label: "NLP / Vector Engine" },
+  repo:           { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "Repository (SQL)" },
+  code_pipeline:  { color: "var(--etl)",        bg: "var(--etl-bg)",        label: "pipeline/" },
+  code_backend:   { color: "var(--sql-silver)", bg: "var(--sql-silver-bg)", label: "web/backend/" },
+  code_streamlit: { color: "var(--docker)",     bg: "var(--docker-bg)",     label: "web/streamlit/" },
+};
+
+const state = {
+  viewId: "production",
+  selectedId: "img_backend",
+  lineageMode: "all",
+  imageFilter: "all",
+  search: "",
+  tx: 40,
+  ty: 80,
+  scale: 1,
+};
+
+const NODE_W = 216;
+const NODE_H = 62;
+const COL_GAP = 290;
+const ROW_GAP = 92;
+
+function currentView() {
+  return GRAPH_DATA.views.find(v => v.id === state.viewId) || GRAPH_DATA.views[0];
+}
+
+function filteredGraph(view) {
+  let nodes = view.nodes.slice();
+  if (view.id === "code_ast" && state.imageFilter !== "all") {
+    nodes = nodes.filter(n => n.imageKey === state.imageFilter);
+  }
+  const idSet = new Set(nodes.map(n => n.id));
+  const edges = view.edges.filter(e => idSet.has(e.from) && idSet.has(e.to));
+  return { nodes, edges };
+}
+
+function computeLineage(edges, startId) {
+  const up = new Set();
+  const down = new Set();
+  if (!startId) return { up, down };
+
+  const qUp = [startId];
+  while (qUp.length) {
+    const cur = qUp.shift();
+    for (const e of edges) {
+      if (e.to === cur && !up.has(e.from) && e.from !== startId) {
+        up.add(e.from);
+        qUp.push(e.from);
+      }
+    }
+  }
+  const qDown = [startId];
+  while (qDown.length) {
+    const cur = qDown.shift();
+    for (const e of edges) {
+      if (e.from === cur && !down.has(e.to) && e.to !== startId) {
+        down.add(e.to);
+        qDown.push(e.to);
+      }
+    }
+  }
+  return { up, down };
+}
+
+function layoutNodes(nodes) {
+  const byCol = new Map();
+  for (const n of nodes) {
+    const c = n.col ?? 0;
+    if (!byCol.has(c)) byCol.set(c, []);
+    byCol.get(c).push(n);
+  }
+  const cols = [...byCol.keys()].sort((a, b) => a - b);
+  const maxRows = Math.max(1, ...cols.map(c => byCol.get(c).length));
+  const totalH = maxRows * ROW_GAP;
+  const pos = new Map();
+
+  cols.forEach((c, ci) => {
+    const colNodes = byCol.get(c);
+    const colH = colNodes.length * ROW_GAP;
+    const startY = (totalH - colH) / 2;
+    colNodes.forEach((n, ri) => {
+      pos.set(n.id, { x: ci * COL_GAP, y: startY + ri * ROW_GAP });
+    });
+  });
+  return pos;
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderTabs() {
+  const el = document.getElementById("viewTabs");
+  el.innerHTML = "";
+  for (const v of GRAPH_DATA.views) {
+    const btn = document.createElement("button");
+    btn.className = "tab" + (v.id === state.viewId ? " active" : "");
+    btn.textContent = v.title;
+    btn.onclick = () => switchView(v.id);
+    el.appendChild(btn);
+  }
+}
+
+function switchView(viewId, selectNodeId = null) {
+  state.viewId = viewId;
+  state.lineageMode = "all";
+  updateModeButtons();
+  const view = currentView();
+  const { nodes } = filteredGraph(view);
+  state.selectedId = selectNodeId || (nodes[0] ? nodes[0].id : null);
+  document.getElementById("imageFilters").classList.toggle("visible", viewId === "code_ast");
+  renderAll(true);
+}
+
+function renderTree(nodes) {
+  const container = document.getElementById("nodeTree");
+  const q = state.search.trim().toLowerCase();
+  const groups = new Map();
+  for (const n of nodes) {
+    const filesText = (n.files || []).map(f => f.path).join(" ");
+    const hay = `${n.label} ${n.subtitle} ${n.summary} ${filesText}`.toLowerCase();
+    if (q && !hay.includes(q)) continue;
+    const g = n.group || "Components";
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(n);
+  }
+
+  container.innerHTML = "";
+  for (const [groupName, items] of groups.entries()) {
+    const wrap = document.createElement("div");
+    wrap.className = "tree-group";
+    const title = document.createElement("div");
+    title.className = "tree-group-title";
+    title.textContent = `${groupName} (${items.length})`;
+    wrap.appendChild(title);
+
+    for (const item of items) {
+      const style = KIND_STYLE[item.kind] || KIND_STYLE.infra;
+      const row = document.createElement("div");
+      row.className = "tree-item" + (item.id === state.selectedId ? " selected" : "");
+      row.innerHTML = `<span class="dot-badge" style="background:${style.color}"></span><span>${escapeHtml(item.label)}</span>`;
+      row.onclick = () => {
+        state.selectedId = item.id;
+        renderAll(false);
+      };
+      wrap.appendChild(row);
+    }
+    container.appendChild(wrap);
+  }
+}
+
+function renderGraph(nodes, edges, fitAfter) {
+  const viewport = document.getElementById("viewport");
+  viewport.innerHTML = "";
+
+  const lineage = computeLineage(edges, state.selectedId);
+  let visibleNodes = nodes;
+  if (state.selectedId && state.lineageMode !== "all") {
+    const keep = new Set([state.selectedId]);
+    if (state.lineageMode === "lineage" || state.lineageMode === "up") {
+      lineage.up.forEach(id => keep.add(id));
+    }
+    if (state.lineageMode === "lineage" || state.lineageMode === "down") {
+      lineage.down.forEach(id => keep.add(id));
+    }
+    visibleNodes = nodes.filter(n => keep.has(n.id));
+  }
+  const visIds = new Set(visibleNodes.map(n => n.id));
+  const visibleEdges = edges.filter(e => visIds.has(e.from) && visIds.has(e.to));
+
+  const pos = layoutNodes(visibleNodes);
+  const svgNS = "http://www.w3.org/2000/svg";
+
+  for (const e of visibleEdges) {
+    const a = pos.get(e.from);
+    const b = pos.get(e.to);
+    if (!a || !b) continue;
+    const x1 = a.x + NODE_W;
+    const y1 = a.y + NODE_H / 2;
+    const x2 = b.x;
+    const y2 = b.y + NODE_H / 2;
+    const dx = Math.max(48, Math.abs(x2 - x1) * 0.45);
+    const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+
+    const isUp = Boolean(
+      state.selectedId &&
+      (e.to === state.selectedId || (lineage.up.has(e.from) && lineage.up.has(e.to)))
+    );
+    const isDown = Boolean(
+      state.selectedId &&
+      (e.from === state.selectedId || (lineage.down.has(e.from) && lineage.down.has(e.to)))
+    );
+    const isDim = Boolean(state.selectedId && !isUp && !isDown);
+
+    const path = document.createElementNS(svgNS, "path");
+    let cls = "edge-path";
+    if (e.style === "dashed") cls += " dashed";
+    if (isUp) cls += " upstream";
+    else if (isDown) cls += " downstream";
+    else if (isDim) cls += " dim";
+    path.setAttribute("class", cls);
+    path.setAttribute("d", d);
+    path.setAttribute("marker-end", isUp ? "url(#arrow-up)" : isDown ? "url(#arrow-down)" : "url(#arrow)");
+    viewport.appendChild(path);
+
+    if (e.label && visibleEdges.length <= 40) {
+      const lbl = document.createElementNS(svgNS, "text");
+      lbl.setAttribute("class", "edge-label" + (isDim ? " dim" : ""));
+      lbl.setAttribute("x", String((x1 + x2) / 2));
+      lbl.setAttribute("y", String((y1 + y2) / 2 - 5));
+      lbl.setAttribute("text-anchor", "middle");
+      lbl.textContent = e.label;
+      viewport.appendChild(lbl);
+    }
+  }
+
+  for (const n of visibleNodes) {
+    const p = pos.get(n.id);
+    if (!p) continue;
+    const style = KIND_STYLE[n.kind] || KIND_STYLE.infra;
+    const isSel = n.id === state.selectedId;
+    const isUp = lineage.up.has(n.id);
+    const isDown = lineage.down.has(n.id);
+    const isDim = Boolean(state.selectedId && !isSel && !isUp && !isDown);
+
+    const g = document.createElementNS(svgNS, "g");
+    let cls = "node-g";
+    if (isSel) cls += " selected";
+    else if (isUp) cls += " upstream";
+    else if (isDown) cls += " downstream";
+    else if (isDim) cls += " dim";
+    g.setAttribute("class", cls);
+    g.setAttribute("transform", `translate(${p.x}, ${p.y})`);
+    g.onclick = (ev) => {
+      ev.stopPropagation();
+      state.selectedId = n.id;
+      renderAll(false);
+    };
+
+    const rect = document.createElementNS(svgNS, "rect");
+    rect.setAttribute("class", "node-rect");
+    rect.setAttribute("width", String(NODE_W));
+    rect.setAttribute("height", String(NODE_H));
+    g.appendChild(rect);
+
+    const stripe = document.createElementNS(svgNS, "rect");
+    stripe.setAttribute("class", "node-stripe");
+    stripe.setAttribute("x", "8");
+    stripe.setAttribute("y", "10");
+    stripe.setAttribute("width", "5");
+    stripe.setAttribute("height", String(NODE_H - 20));
+    stripe.setAttribute("fill", style.color);
+    g.appendChild(stripe);
+
+    const title = document.createElementNS(svgNS, "text");
+    title.setAttribute("class", "node-title");
+    title.setAttribute("x", "22");
+    title.setAttribute("y", "27");
+    title.textContent = n.label.length > 26 ? n.label.slice(0, 25) + "…" : n.label;
+    g.appendChild(title);
+
+    const sub = document.createElementNS(svgNS, "text");
+    sub.setAttribute("class", "node-sub");
+    sub.setAttribute("x", "22");
+    sub.setAttribute("y", "45");
+    sub.textContent = n.subtitle.length > 31 ? n.subtitle.slice(0, 30) + "…" : n.subtitle;
+    g.appendChild(sub);
+
+    viewport.appendChild(g);
+  }
+
+  if (fitAfter) fitToCanvas(pos);
+  applyTransform();
+}
+
+function fitToCanvas(pos) {
+  const wrap = document.getElementById("canvasWrap");
+  const rect = wrap.getBoundingClientRect();
+  if (!pos.size) return;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of pos.values()) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + NODE_W);
+    maxY = Math.max(maxY, p.y + NODE_H);
+  }
+  const graphW = Math.max(1, maxX - minX);
+  const graphH = Math.max(1, maxY - minY);
+  const padX = 56, padTop = 96, padBottom = 56;
+  const availW = Math.max(200, rect.width - padX * 2);
+  const availH = Math.max(200, rect.height - padTop - padBottom);
+  state.scale = Math.min(1.05, Math.max(0.32, Math.min(availW / graphW, availH / graphH)));
+  state.tx = padX + (availW - graphW * state.scale) / 2 - minX * state.scale;
+  state.ty = padTop + (availH - graphH * state.scale) / 2 - minY * state.scale;
+}
+
+function applyTransform() {
+  document.getElementById("viewport").setAttribute(
+    "transform",
+    `translate(${state.tx}, ${state.ty}) scale(${state.scale})`
+  );
+}
+
+function renderInspector(nodes, edges) {
+  const panel = document.getElementById("inspector");
+  const node = nodes.find(n => n.id === state.selectedId);
+  if (!node) {
+    panel.innerHTML = `<div class="insp-empty">Click any node in the DAG to inspect its Junior Guide, inputs/outputs, upstream/downstream lineage, and live repository files.</div>`;
+    return;
+  }
+
+  const style = KIND_STYLE[node.kind] || KIND_STYLE.infra;
+  const directUp = edges.filter(e => e.to === node.id).map(e => nodes.find(n => n.id === e.from)).filter(Boolean);
+  const directDown = edges.filter(e => e.from === node.id).map(e => nodes.find(n => n.id === e.to)).filter(Boolean);
+
+  let html = `
+    <span class="insp-badge" style="color:${style.color};background:${style.bg}">${escapeHtml(style.label)}</span>
+    <div class="insp-title">${escapeHtml(node.label)}</div>
+    <div class="insp-sub">${escapeHtml(node.subtitle)}</div>
+    <div class="insp-summary">${escapeHtml(node.summary)}</div>
+  `;
+
+  if (node.drilldown) {
+    html += `<button class="drill-btn" id="drillBtn">${escapeHtml(node.drilldownLabel || "Drill down →")}</button>`;
+  }
+
+  if (node.dockerfile && node.dockerfile.exists) {
+    const df = node.dockerfile;
+    html += `
+      <div class="insp-section">
+        <h3>Docker Image Spec (${escapeHtml(df.path)})</h3>
+        <ul class="insp-list">
+          <li><strong>Base:</strong> <code>${escapeHtml(df.base_image)}</code></li>
+          <li><strong>Ports:</strong> <code>${escapeHtml((df.exposed_ports || []).join(", ") || "None (batch job)")}</code></li>
+          <li><strong>Entrypoint:</strong> <code>${escapeHtml(df.entrypoint)}</code></li>
+        </ul>
+      </div>
+    `;
+  }
+
+  html += `
+    <div class="insp-section">
+      <h3>Direct Upstream (${directUp.length})</h3>
+      <div class="chips">${
+        directUp.length
+          ? directUp.map(u => `<button class="chip up" data-jump="${escapeHtml(u.id)}">← ${escapeHtml(u.label)}</button>`).join("")
+          : `<span style="font-size:12px;color:var(--text-muted)">Entrypoint / Root source</span>`
+      }</div>
+    </div>
+    <div class="insp-section">
+      <h3>Direct Downstream (${directDown.length})</h3>
+      <div class="chips">${
+        directDown.length
+          ? directDown.map(d => `<button class="chip down" data-jump="${escapeHtml(d.id)}">${escapeHtml(d.label)} →</button>`).join("")
+          : `<span style="font-size:12px;color:var(--text-muted)">Terminal sink / Consumer</span>`
+      }</div>
+    </div>
+  `;
+
+  if (node.inputs && node.inputs.length) {
+    html += `
+      <div class="insp-section">
+        <h3>Inputs &amp; Contracts</h3>
+        <ul class="insp-list">${node.inputs.map(i => `<li>${escapeHtml(i)}</li>`).join("")}</ul>
+      </div>
+    `;
+  }
+  if (node.outputs && node.outputs.length) {
+    html += `
+      <div class="insp-section">
+        <h3>Outputs</h3>
+        <ul class="insp-list">${node.outputs.map(o => `<li>${escapeHtml(o)}</li>`).join("")}</ul>
+      </div>
+    `;
+  }
+  if (node.rules && node.rules.length) {
+    html += `
+      <div class="insp-section">
+        <h3>Architecture Guardrails</h3>
+        <ul class="insp-list">${node.rules.map(r => `<li>${escapeHtml(r)}</li>`).join("")}</ul>
+      </div>
+    `;
+  }
+  if (node.externalLibs && node.externalLibs.length) {
+    html += `
+      <div class="insp-section">
+        <h3>Third-Party Libraries</h3>
+        <div class="chips">${node.externalLibs.map(l => `<span class="chip">${escapeHtml(l)}</span>`).join("")}</div>
+      </div>
+    `;
+  }
+  if (node.files && node.files.length) {
+    html += `
+      <div class="insp-section">
+        <h3>Synced Repository Files (${node.files.length})</h3>
+        ${node.files.map(f => `
+          <div class="file-card">
+            <div class="file-path">${escapeHtml(f.path)}</div>
+            <div class="file-desc">${escapeHtml(f.summary || "")}</div>
+            ${f.loc ? `<div class="file-meta">${f.loc} LOC${f.classes && f.classes.length ? " • Classes: " + escapeHtml(f.classes.join(", ")) : ""}</div>` : ""}
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  panel.innerHTML = html;
+
+  const drillBtn = document.getElementById("drillBtn");
+  if (drillBtn && node.drilldown) {
+    drillBtn.onclick = () => switchView(node.drilldown);
+  }
+  panel.querySelectorAll("[data-jump]").forEach(btn => {
+    btn.onclick = () => {
+      state.selectedId = btn.getAttribute("data-jump");
+      renderAll(false);
+    };
+  });
+}
+
+function updateModeButtons() {
+  const map = { all: "modeAll", lineage: "modeLineage", up: "modeUp", down: "modeDown" };
+  Object.entries(map).forEach(([mode, id]) => {
+    document.getElementById(id).classList.toggle("active", state.lineageMode === mode);
+  });
+}
+
+function renderAll(fitAfter = false) {
+  const view = currentView();
+  const { nodes, edges } = filteredGraph(view);
+  document.getElementById("viewTitle").textContent = view.title;
+  document.getElementById("viewDesc").textContent = view.description;
+  renderTabs();
+  renderTree(nodes);
+  renderGraph(nodes, edges, fitAfter);
+  renderInspector(nodes, edges);
+}
+
+const canvasWrap = document.getElementById("canvasWrap");
+let dragging = false, dragStartX = 0, dragStartY = 0;
+
+canvasWrap.addEventListener("mousedown", (e) => {
+  if (e.target.closest(".node-g") || e.target.closest(".canvas-banner")) return;
+  dragging = true;
+  dragStartX = e.clientX - state.tx;
+  dragStartY = e.clientY - state.ty;
+});
+window.addEventListener("mousemove", (e) => {
+  if (!dragging) return;
+  state.tx = e.clientX - dragStartX;
+  state.ty = e.clientY - dragStartY;
+  applyTransform();
+});
+window.addEventListener("mouseup", () => { dragging = false; });
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    state.selectedId = null;
+    state.lineageMode = "all";
+    updateModeButtons();
+    renderAll(false);
+  }
+});
+
+canvasWrap.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.1 : 0.9;
+  const rect = canvasWrap.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const nextScale = Math.min(2.2, Math.max(0.25, state.scale * factor));
+  state.tx = mx - (mx - state.tx) * (nextScale / state.scale);
+  state.ty = my - (my - state.ty) * (nextScale / state.scale);
+  state.scale = nextScale;
+  applyTransform();
+}, { passive: false });
+
+document.getElementById("dag").addEventListener("click", () => {
+  state.selectedId = null;
+  renderAll(false);
+});
+
+document.getElementById("zoomIn").onclick = () => {
+  state.scale = Math.min(2.2, state.scale * 1.18);
+  applyTransform();
+};
+document.getElementById("zoomOut").onclick = () => {
+  state.scale = Math.max(0.25, state.scale * 0.85);
+  applyTransform();
+};
+document.getElementById("fitBtn").onclick = () => renderAll(true);
+
+document.getElementById("modeAll").onclick = () => { state.lineageMode = "all"; updateModeButtons(); renderAll(true); };
+document.getElementById("modeLineage").onclick = () => { state.lineageMode = "lineage"; updateModeButtons(); renderAll(true); };
+document.getElementById("modeUp").onclick = () => { state.lineageMode = "up"; updateModeButtons(); renderAll(true); };
+document.getElementById("modeDown").onclick = () => { state.lineageMode = "down"; updateModeButtons(); renderAll(true); };
+
+document.getElementById("searchBox").addEventListener("input", (e) => {
+  state.search = e.target.value;
+  renderTree(filteredGraph(currentView()).nodes);
+});
+
+document.querySelectorAll("#imageFilters .pill").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll("#imageFilters .pill").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    state.imageFilter = btn.getAttribute("data-img");
+    state.selectedId = null;
+    renderAll(true);
+  };
+});
+
+document.getElementById("themeToggle").onclick = () => {
+  const root = document.documentElement;
+  const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  root.setAttribute("data-theme", next);
+  document.getElementById("themeToggle").textContent = next === "dark" ? "Light Mode" : "Dark Mode";
+};
+
+document.getElementById("repoStats").textContent =
+  `3 Docker Images • ${GRAPH_DATA.stats.python_modules} Python Modules • ${GRAPH_DATA.stats.sql_entities} SQL Tables & Views`;
+document.getElementById("syncMeta").textContent =
+  `Synced from repo at ${GRAPH_DATA.generated_at}`;
+
+renderAll(true);
+</script>
+</body>
+</html>
