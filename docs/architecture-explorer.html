@@ -128,12 +128,16 @@
     cursor: pointer;
   }
   .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn:disabled:hover { border-color: var(--border); color: var(--text); }
   .btn.active {
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
     font-weight: 600;
   }
+  .nav-group { display: inline-flex; gap: 4px; align-items: center; }
+  .nav-divider { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
 
   /* Workspace layout */
   .workspace {
@@ -402,6 +406,63 @@
   .file-desc { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; line-height: 1.35; }
   .file-meta { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); margin-top: 4px; }
 
+  .schema-table-wrap {
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  .schema-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .schema-table th {
+    text-align: left;
+    padding: 6px 8px;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid var(--border);
+  }
+  .schema-table td {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    word-break: break-word;
+  }
+  .schema-table tr:last-child td { border-bottom: none; }
+  .schema-col { font-family: var(--font-mono); font-weight: 600; color: var(--text); }
+  .schema-type { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
+  .schema-tag {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    margin: 1px 2px 1px 0;
+  }
+  .schema-tag.pk { background: var(--sql-gold-bg); color: var(--sql-gold); }
+  .schema-tag.fk { background: var(--sql-silver-bg); color: var(--sql-silver); }
+  .schema-tag.spatial { background: var(--etl-bg); color: var(--etl); }
+  .schema-tag.agg { background: var(--nlp-bg); color: var(--nlp); }
+
+  .step-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .step-counter { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+
   .drill-btn {
     width: 100%;
     padding: 8px 12px;
@@ -442,6 +503,16 @@
   </div>
   <div class="tabs" id="viewTabs"></div>
   <div class="header-actions">
+    <div class="nav-group">
+      <button class="btn" id="histBack" title="Navigate back in history">← Back</button>
+      <button class="btn" id="histFwd" title="Navigate forward in history">Forward →</button>
+    </div>
+    <span class="nav-divider"></span>
+    <div class="nav-group">
+      <button class="btn" id="stepPrev" title="Previous node in pipeline order">◀ Prev</button>
+      <button class="btn" id="stepNext" title="Next node in pipeline order">Next ▶</button>
+    </div>
+    <span class="nav-divider"></span>
     <button class="btn" id="themeToggle" title="Toggle light/dark theme">Dark Mode</button>
   </div>
 </header>
@@ -497,13 +568,13 @@
       <span><i class="dot-badge" style="background:var(--accent)"></i> Selected</span>
       <span><i class="dot-badge" style="background:var(--upstream)"></i> Upstream (+node)</span>
       <span><i class="dot-badge" style="background:var(--downstream)"></i> Downstream (node+)</span>
-      <span>Drag nodes to arrange • Drag canvas to pan • Scroll to zoom • Esc clears</span>
+      <span>Drag nodes to arrange • Drag canvas to pan • Scroll to zoom</span>
     </div>
   </main>
 
   <aside class="inspector" id="inspector">
     <div class="insp-empty">
-      Click any node in the DAG to inspect its role, inputs/outputs, real source files, and architecture rules.
+      Click any node in the DAG to inspect its architecture overview, schema, inputs/outputs, and synced repository files.
     </div>
   </aside>
 </div>
@@ -515,7 +586,7 @@
 
 <script>
 const GRAPH_DATA = {
-  "generated_at": "2026-11-29 04:14 UTC",
+  "generated_at": "2026-11-29 04:19 UTC",
   "stats": {
     "docker_images": 3,
     "python_modules": 65,
@@ -1735,7 +1806,7 @@ const GRAPH_DATA = {
           "kind": "external",
           "group": "Consumers",
           "col": 5,
-          "summary": "Diners, analysts, and team members exploring global restaurants, interactive maps, natural-language search, destination guides, and pipeline freshness telemetry.",
+          "summary": "Diners, analysts, and stakeholders exploring global restaurants, interactive maps, natural-language search, destination profiles, and pipeline freshness telemetry.",
           "inputs": [
             "HTTPS to Azure Container Apps Ingress (:8501)"
           ],
@@ -2054,6 +2125,28 @@ const GRAPH_DATA = {
           "group": "3. Operational Tables (MySQL)",
           "col": 3,
           "summary": "Catalog of data sources, attribution, and license (Zomato CC0 1.0).",
+          "schema": [
+            {
+              "name": "source_id",
+              "type": "INT UNSIGNED",
+              "tags": "PK, NOT NULL, AUTO_INC"
+            },
+            {
+              "name": "source_name",
+              "type": "VARCHAR(64)",
+              "tags": "UNIQUE, NOT NULL"
+            },
+            {
+              "name": "license",
+              "type": "VARCHAR(64)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "url",
+              "type": "VARCHAR(255)",
+              "tags": "NULL"
+            }
+          ],
           "inputs": [
             "Seeded / loaded by Silver upsert"
           ],
@@ -2073,11 +2166,78 @@ const GRAPH_DATA = {
         {
           "id": "sql_pipeline_runs",
           "label": "pipeline_runs",
-          "subtitle": "14 cols \u2022 sql/001_create_tables.sql",
+          "subtitle": "13 cols \u2022 sql/001_create_tables.sql",
           "kind": "operational",
           "group": "3. Operational Tables (MySQL)",
           "col": 3,
           "summary": "Tracks every ETL execution status, duration, and quality gate outcome.",
+          "schema": [
+            {
+              "name": "run_id",
+              "type": "VARCHAR(36)",
+              "tags": "PK, NOT NULL"
+            },
+            {
+              "name": "dag_id",
+              "type": "VARCHAR(100)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "source_id",
+              "type": "INT UNSIGNED",
+              "tags": "FK -> source_metadata, NULL"
+            },
+            {
+              "name": "started_at",
+              "type": "DATETIME",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "ended_at",
+              "type": "DATETIME",
+              "tags": "NULL"
+            },
+            {
+              "name": "status",
+              "type": "VARCHAR(32)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "rows_read",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "rows_inserted",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "rows_updated",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "rows_unchanged",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "rows_quarantined",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "rows_warned",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "quarantine_rate",
+              "type": "DECIMAL(6, 4)",
+              "tags": "NOT NULL"
+            }
+          ],
           "inputs": [
             "source_metadata"
           ],
@@ -2090,7 +2250,7 @@ const GRAPH_DATA = {
           "files": [
             {
               "path": "sql/001_create_tables.sql",
-              "summary": "14 cols \u2022 sql/001_create_tables.sql"
+              "summary": "13 cols \u2022 sql/001_create_tables.sql"
             }
           ]
         },
@@ -2102,6 +2262,58 @@ const GRAPH_DATA = {
           "group": "3. Operational Tables (MySQL)",
           "col": 3,
           "summary": "Records each Bronze batch checksum, file path, and row counts.",
+          "schema": [
+            {
+              "name": "batch_id",
+              "type": "VARCHAR(36)",
+              "tags": "PK, NOT NULL"
+            },
+            {
+              "name": "source_id",
+              "type": "INT UNSIGNED",
+              "tags": "FK -> source_metadata, NOT NULL"
+            },
+            {
+              "name": "run_id",
+              "type": "VARCHAR(36)",
+              "tags": "FK -> pipeline_runs, NOT NULL"
+            },
+            {
+              "name": "source_version",
+              "type": "VARCHAR(100)",
+              "tags": "NULL"
+            },
+            {
+              "name": "source_updated_at",
+              "type": "DATETIME",
+              "tags": "NULL"
+            },
+            {
+              "name": "file_checksum",
+              "type": "CHAR(64)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "file_path",
+              "type": "VARCHAR(500)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "row_count",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "status",
+              "type": "VARCHAR(32)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "ingested_at",
+              "type": "DATETIME",
+              "tags": "NOT NULL"
+            }
+          ],
           "inputs": [
             "pipeline_runs",
             "source_metadata"
@@ -2122,11 +2334,58 @@ const GRAPH_DATA = {
         {
           "id": "sql_data_quality_issues",
           "label": "data_quality_issues",
-          "subtitle": "10 cols \u2022 sql/001_create_tables.sql",
+          "subtitle": "9 cols \u2022 sql/001_create_tables.sql",
           "kind": "operational",
           "group": "3. Operational Tables (MySQL)",
           "col": 3,
           "summary": "Quarantine table storing rejected/warning rows with rule_name & JSON.",
+          "schema": [
+            {
+              "name": "issue_id",
+              "type": "BIGINT UNSIGNED",
+              "tags": "PK, NOT NULL, AUTO_INC"
+            },
+            {
+              "name": "batch_id",
+              "type": "VARCHAR(36)",
+              "tags": "FK -> ingestion_batches, NOT NULL"
+            },
+            {
+              "name": "run_id",
+              "type": "VARCHAR(36)",
+              "tags": "FK -> pipeline_runs, NOT NULL"
+            },
+            {
+              "name": "source_record_id",
+              "type": "VARCHAR(64)",
+              "tags": "NULL"
+            },
+            {
+              "name": "rule_name",
+              "type": "VARCHAR(64)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "severity",
+              "type": "VARCHAR(16)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "reason",
+              "type": "VARCHAR(500)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "raw_payload",
+              "type": "JSON",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "detected_at",
+              "type": "DATETIME",
+              "tags": "NOT NULL"
+            }
+          ],
           "inputs": [
             "ingestion_batches",
             "pipeline_runs"
@@ -2140,7 +2399,7 @@ const GRAPH_DATA = {
           "files": [
             {
               "path": "sql/001_create_tables.sql",
-              "summary": "10 cols \u2022 sql/001_create_tables.sql"
+              "summary": "9 cols \u2022 sql/001_create_tables.sql"
             }
           ]
         },
@@ -2152,6 +2411,33 @@ const GRAPH_DATA = {
           "group": "3. Silver Normalized Tables (MySQL)",
           "col": 3,
           "summary": "Reference table of 15 countries with ISO code and ISO 4217 currency.",
+          "schema": [
+            {
+              "name": "country_id",
+              "type": "INT UNSIGNED",
+              "tags": "PK, NOT NULL, AUTO_INC"
+            },
+            {
+              "name": "source_country_code",
+              "type": "INT UNSIGNED",
+              "tags": "UNIQUE, NOT NULL"
+            },
+            {
+              "name": "country_name",
+              "type": "VARCHAR(100)",
+              "tags": "UNIQUE, NOT NULL"
+            },
+            {
+              "name": "iso_code",
+              "type": "CHAR(2)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "currency_code",
+              "type": "CHAR(3)",
+              "tags": "NOT NULL"
+            }
+          ],
           "inputs": [
             "Seeded / loaded by Silver upsert"
           ],
@@ -2176,6 +2462,23 @@ const GRAPH_DATA = {
           "group": "3. Silver Normalized Tables (MySQL)",
           "col": 3,
           "summary": "Normalized cities linked to countries.",
+          "schema": [
+            {
+              "name": "city_id",
+              "type": "INT UNSIGNED",
+              "tags": "PK, NOT NULL, AUTO_INC"
+            },
+            {
+              "name": "country_id",
+              "type": "INT UNSIGNED",
+              "tags": "FK -> countries, UNIQUE, NOT NULL"
+            },
+            {
+              "name": "city_name",
+              "type": "VARCHAR(100)",
+              "tags": "UNIQUE, NOT NULL"
+            }
+          ],
           "inputs": [
             "countries"
           ],
@@ -2200,6 +2503,23 @@ const GRAPH_DATA = {
           "group": "3. Silver Normalized Tables (MySQL)",
           "col": 3,
           "summary": "Normalized localities & addresses linked to cities.",
+          "schema": [
+            {
+              "name": "location_id",
+              "type": "INT UNSIGNED",
+              "tags": "PK, NOT NULL, AUTO_INC"
+            },
+            {
+              "name": "city_id",
+              "type": "INT UNSIGNED",
+              "tags": "FK -> cities, UNIQUE, NOT NULL"
+            },
+            {
+              "name": "locality",
+              "type": "VARCHAR(150)",
+              "tags": "UNIQUE, NOT NULL"
+            }
+          ],
           "inputs": [
             "cities"
           ],
@@ -2224,6 +2544,23 @@ const GRAPH_DATA = {
           "group": "3. Silver Normalized Tables (MySQL)",
           "col": 3,
           "summary": "Canonical cuisine vocabulary with parent cuisine_group.",
+          "schema": [
+            {
+              "name": "cuisine_id",
+              "type": "INT UNSIGNED",
+              "tags": "PK, NOT NULL, AUTO_INC"
+            },
+            {
+              "name": "cuisine_name",
+              "type": "VARCHAR(100)",
+              "tags": "UNIQUE, NOT NULL"
+            },
+            {
+              "name": "cuisine_group",
+              "type": "VARCHAR(100)",
+              "tags": "NOT NULL"
+            }
+          ],
           "inputs": [
             "Seeded / loaded by Silver upsert"
           ],
@@ -2243,11 +2580,148 @@ const GRAPH_DATA = {
         {
           "id": "sql_restaurants",
           "label": "restaurants",
-          "subtitle": "29 cols \u2022 sql/001_create_tables.sql",
+          "subtitle": "27 cols \u2022 sql/001_create_tables.sql",
           "kind": "silver",
           "group": "3. Silver Normalized Tables (MySQL)",
           "col": 3,
           "summary": "Core Silver restaurant entity with Decimal USD cost, NULL unrated ratings, and record_hash.",
+          "schema": [
+            {
+              "name": "restaurant_id",
+              "type": "INT UNSIGNED",
+              "tags": "PK, NOT NULL, AUTO_INC"
+            },
+            {
+              "name": "source_restaurant_id",
+              "type": "VARCHAR(64)",
+              "tags": "UNIQUE, NOT NULL"
+            },
+            {
+              "name": "source_id",
+              "type": "INT UNSIGNED",
+              "tags": "FK -> source_metadata, UNIQUE, NOT NULL"
+            },
+            {
+              "name": "batch_id",
+              "type": "VARCHAR(36)",
+              "tags": "FK -> ingestion_batches, NOT NULL"
+            },
+            {
+              "name": "last_seen_batch_id",
+              "type": "VARCHAR(36)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(255)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "location_id",
+              "type": "INT UNSIGNED",
+              "tags": "FK -> locations, NOT NULL"
+            },
+            {
+              "name": "address",
+              "type": "VARCHAR(500)",
+              "tags": "NULL"
+            },
+            {
+              "name": "latitude",
+              "type": "DECIMAL(9, 6)",
+              "tags": "NULL"
+            },
+            {
+              "name": "longitude",
+              "type": "DECIMAL(9, 6)",
+              "tags": "NULL"
+            },
+            {
+              "name": "avg_cost_for_two",
+              "type": "DECIMAL(14, 2)",
+              "tags": "NULL"
+            },
+            {
+              "name": "currency_code",
+              "type": "CHAR(3)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "avg_cost_for_two_usd",
+              "type": "DECIMAL(14, 2)",
+              "tags": "NULL"
+            },
+            {
+              "name": "fx_rate",
+              "type": "DECIMAL(14, 6)",
+              "tags": "NULL"
+            },
+            {
+              "name": "fx_rate_date",
+              "type": "DATE",
+              "tags": "NULL"
+            },
+            {
+              "name": "price_range",
+              "type": "TINYINT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "rating",
+              "type": "DECIMAL(3, 1)",
+              "tags": "NULL"
+            },
+            {
+              "name": "rating_color",
+              "type": "VARCHAR(32)",
+              "tags": "NULL"
+            },
+            {
+              "name": "rating_text",
+              "type": "VARCHAR(32)",
+              "tags": "NULL"
+            },
+            {
+              "name": "votes",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "has_table_booking",
+              "type": "BOOLEAN",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "has_online_delivery",
+              "type": "BOOLEAN",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "is_delivering_now",
+              "type": "BOOLEAN",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "switch_to_order_menu",
+              "type": "BOOLEAN",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "match_group_id",
+              "type": "INT UNSIGNED",
+              "tags": "NULL"
+            },
+            {
+              "name": "record_hash",
+              "type": "CHAR(64)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "updated_at",
+              "type": "DATETIME",
+              "tags": "NOT NULL"
+            }
+          ],
           "inputs": [
             "ingestion_batches",
             "locations",
@@ -2262,7 +2736,7 @@ const GRAPH_DATA = {
           "files": [
             {
               "path": "sql/001_create_tables.sql",
-              "summary": "29 cols \u2022 sql/001_create_tables.sql"
+              "summary": "27 cols \u2022 sql/001_create_tables.sql"
             }
           ]
         },
@@ -2274,6 +2748,23 @@ const GRAPH_DATA = {
           "group": "3. Silver Normalized Tables (MySQL)",
           "col": 3,
           "summary": "Many-to-many bridge linking restaurants to canonical cuisines.",
+          "schema": [
+            {
+              "name": "restaurant_id",
+              "type": "INT UNSIGNED",
+              "tags": "PK, FK -> restaurants, NOT NULL"
+            },
+            {
+              "name": "cuisine_id",
+              "type": "INT UNSIGNED",
+              "tags": "PK, FK -> cuisines, NOT NULL"
+            },
+            {
+              "name": "ON",
+              "type": "DELETE",
+              "tags": ""
+            }
+          ],
           "inputs": [
             "cuisines",
             "restaurants"
@@ -2299,6 +2790,93 @@ const GRAPH_DATA = {
           "group": "4. Gold Spatial & Views (MySQL)",
           "col": 4,
           "summary": "Spatial Gold table with POINT SRID 4326 + SPATIAL INDEX refreshed by gold_loader.py.",
+          "schema": [
+            {
+              "name": "restaurant_id",
+              "type": "INT UNSIGNED",
+              "tags": "PK, FK -> restaurants, NOT NULL"
+            },
+            {
+              "name": "source_id",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(255)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "country_name",
+              "type": "VARCHAR(100)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "city_name",
+              "type": "VARCHAR(100)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "locality",
+              "type": "VARCHAR(150)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "cuisines",
+              "type": "VARCHAR(500)",
+              "tags": "NULL"
+            },
+            {
+              "name": "price_range",
+              "type": "TINYINT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "rating",
+              "type": "DECIMAL(3, 1)",
+              "tags": "NULL"
+            },
+            {
+              "name": "votes",
+              "type": "INT UNSIGNED",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "avg_cost_for_two",
+              "type": "DECIMAL(14, 2)",
+              "tags": "NULL"
+            },
+            {
+              "name": "currency_code",
+              "type": "CHAR(3)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "avg_cost_for_two_usd",
+              "type": "DECIMAL(14, 2)",
+              "tags": "NULL"
+            },
+            {
+              "name": "latitude",
+              "type": "DECIMAL(9, 6)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "longitude",
+              "type": "DECIMAL(9, 6)",
+              "tags": "NOT NULL"
+            },
+            {
+              "name": "location",
+              "type": "POINT SRID 4326",
+              "tags": "SPATIAL, NOT NULL"
+            },
+            {
+              "name": "ON",
+              "type": "DELETE",
+              "tags": ""
+            }
+          ],
           "inputs": [
             "cities",
             "countries",
@@ -2323,11 +2901,173 @@ const GRAPH_DATA = {
         {
           "id": "sql_gold_restaurant_search",
           "label": "gold_restaurant_search",
-          "subtitle": "SQL View \u2022 sql/002_create_gold_views.sql",
+          "subtitle": "SQL View \u2022 32 cols",
           "kind": "gold_view",
           "group": "4. Gold Spatial & Views (MySQL)",
           "col": 4,
           "summary": "Primary denormalized Gold view powering FastAPI search and NL search.",
+          "schema": [
+            {
+              "name": "restaurant_id",
+              "type": "r.restaurant_id",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "source_restaurant_id",
+              "type": "r.source_restaurant_id",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "source_id",
+              "type": "r.source_id",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "source_name",
+              "type": "sm.source_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "source_license",
+              "type": "sm.license",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "name",
+              "type": "r.name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "country_id",
+              "type": "co.country_id",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "country_name",
+              "type": "co.country_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "iso_code",
+              "type": "co.iso_code",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "city_id",
+              "type": "ci.city_id",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "city_name",
+              "type": "ci.city_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "location_id",
+              "type": "l.location_id",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "locality",
+              "type": "l.locality",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "address",
+              "type": "r.address",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "latitude",
+              "type": "r.latitude",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "longitude",
+              "type": "r.longitude",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "cuisines",
+              "type": "GROUP_CONCAT(DISTINCT c.cuisine_name ORDER BY c.cuisine_name SEPARATOR ', ')",
+              "tags": "AGG"
+            },
+            {
+              "name": "cuisine_groups",
+              "type": "GROUP_CONCAT(DISTINCT c.cuisine_group ORDER BY c.cuisine_group SEPARATOR ', ')",
+              "tags": "AGG"
+            },
+            {
+              "name": "avg_cost_for_two",
+              "type": "r.avg_cost_for_two",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "currency_code",
+              "type": "r.currency_code",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "avg_cost_for_two_usd",
+              "type": "r.avg_cost_for_two_usd",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "fx_rate",
+              "type": "r.fx_rate",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "fx_rate_date",
+              "type": "r.fx_rate_date",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "price_range",
+              "type": "r.price_range",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "rating",
+              "type": "r.rating",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "rating_color",
+              "type": "r.rating_color",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "rating_text",
+              "type": "r.rating_text",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "votes",
+              "type": "r.votes",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "has_table_booking",
+              "type": "r.has_table_booking",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "has_online_delivery",
+              "type": "r.has_online_delivery",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "is_delivering_now",
+              "type": "r.is_delivering_now",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "updated_at",
+              "type": "r.updated_at",
+              "tags": "VIEW COL"
+            }
+          ],
           "inputs": [
             "cities",
             "countries",
@@ -2346,18 +3086,65 @@ const GRAPH_DATA = {
           "files": [
             {
               "path": "sql/002_create_gold_views.sql",
-              "summary": "SQL View \u2022 sql/002_create_gold_views.sql"
+              "summary": "SQL View \u2022 32 cols"
             }
           ]
         },
         {
           "id": "sql_gold_city_cuisine_stats",
           "label": "gold_city_cuisine_stats",
-          "subtitle": "SQL View \u2022 sql/002_create_gold_views.sql",
+          "subtitle": "SQL View \u2022 9 cols",
           "kind": "gold_view",
           "group": "4. Gold Spatial & Views (MySQL)",
           "col": 4,
           "summary": "Gold aggregation view of counts & ratings per city and cuisine.",
+          "schema": [
+            {
+              "name": "country_name",
+              "type": "co.country_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "city_id",
+              "type": "ci.city_id",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "city_name",
+              "type": "ci.city_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "cuisine_id",
+              "type": "c.cuisine_id",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "cuisine_name",
+              "type": "c.cuisine_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "cuisine_group",
+              "type": "c.cuisine_group",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "restaurant_count",
+              "type": "COUNT(DISTINCT r.restaurant_id)",
+              "tags": "AGG"
+            },
+            {
+              "name": "avg_rating",
+              "type": "ROUND(AVG(r.rating), 2)",
+              "tags": "AGG"
+            },
+            {
+              "name": "avg_cost_usd",
+              "type": "ROUND(AVG(r.avg_cost_for_two_usd), 2)",
+              "tags": "AGG"
+            }
+          ],
           "inputs": [
             "cities",
             "countries",
@@ -2375,18 +3162,65 @@ const GRAPH_DATA = {
           "files": [
             {
               "path": "sql/002_create_gold_views.sql",
-              "summary": "SQL View \u2022 sql/002_create_gold_views.sql"
+              "summary": "SQL View \u2022 9 cols"
             }
           ]
         },
         {
           "id": "sql_gold_locality_cost",
           "label": "gold_locality_cost",
-          "subtitle": "SQL View \u2022 sql/002_create_gold_views.sql",
+          "subtitle": "SQL View \u2022 9 cols",
           "kind": "gold_view",
           "group": "4. Gold Spatial & Views (MySQL)",
           "col": 4,
           "summary": "Gold aggregation view of average cost for two (local & USD).",
+          "schema": [
+            {
+              "name": "country_name",
+              "type": "co.country_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "city_name",
+              "type": "ci.city_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "location_id",
+              "type": "l.location_id",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "locality",
+              "type": "l.locality",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "restaurant_count",
+              "type": "COUNT(r.restaurant_id)",
+              "tags": "AGG"
+            },
+            {
+              "name": "avg_cost_usd",
+              "type": "ROUND(AVG(r.avg_cost_for_two_usd), 2)",
+              "tags": "AGG"
+            },
+            {
+              "name": "min_cost_usd",
+              "type": "ROUND(MIN(r.avg_cost_for_two_usd), 2)",
+              "tags": "AGG"
+            },
+            {
+              "name": "max_cost_usd",
+              "type": "ROUND(MAX(r.avg_cost_for_two_usd), 2)",
+              "tags": "AGG"
+            },
+            {
+              "name": "avg_rating",
+              "type": "ROUND(AVG(r.rating), 2)",
+              "tags": "AGG"
+            }
+          ],
           "inputs": [
             "cities",
             "countries",
@@ -2402,18 +3236,40 @@ const GRAPH_DATA = {
           "files": [
             {
               "path": "sql/002_create_gold_views.sql",
-              "summary": "SQL View \u2022 sql/002_create_gold_views.sql"
+              "summary": "SQL View \u2022 9 cols"
             }
           ]
         },
         {
           "id": "sql_gold_rating_distribution",
           "label": "gold_rating_distribution",
-          "subtitle": "SQL View \u2022 sql/002_create_gold_views.sql",
+          "subtitle": "SQL View \u2022 4 cols",
           "kind": "gold_view",
           "group": "4. Gold Spatial & Views (MySQL)",
           "col": 4,
           "summary": "Gold view bucketing rated vs. Unrated venues for analytics charts.",
+          "schema": [
+            {
+              "name": "rating_label",
+              "type": "COALESCE(r.rating_text, 'Unrated')",
+              "tags": "AGG"
+            },
+            {
+              "name": "restaurant_count",
+              "type": "COUNT(r.restaurant_id)",
+              "tags": "AGG"
+            },
+            {
+              "name": "avg_rating",
+              "type": "ROUND(AVG(r.rating), 2)",
+              "tags": "AGG"
+            },
+            {
+              "name": "total_votes",
+              "type": "SUM(r.votes)",
+              "tags": "AGG"
+            }
+          ],
           "inputs": [
             "restaurants"
           ],
@@ -2426,18 +3282,50 @@ const GRAPH_DATA = {
           "files": [
             {
               "path": "sql/002_create_gold_views.sql",
-              "summary": "SQL View \u2022 sql/002_create_gold_views.sql"
+              "summary": "SQL View \u2022 4 cols"
             }
           ]
         },
         {
           "id": "sql_gold_geographic_coverage",
           "label": "gold_geographic_coverage",
-          "subtitle": "SQL View \u2022 sql/002_create_gold_views.sql",
+          "subtitle": "SQL View \u2022 6 cols",
           "kind": "gold_view",
           "group": "4. Gold Spatial & Views (MySQL)",
           "col": 4,
           "summary": "Gold view summarizing country/city coverage and geolocated counts.",
+          "schema": [
+            {
+              "name": "country_name",
+              "type": "co.country_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "city_name",
+              "type": "ci.city_name",
+              "tags": "VIEW COL"
+            },
+            {
+              "name": "total_restaurants",
+              "type": "COUNT(r.restaurant_id)",
+              "tags": "AGG"
+            },
+            {
+              "name": "geolocated_restaurants",
+              "type": "SUM(CASE WHEN r.latitude IS NOT NULL AND r.longitude IS NOT NULL THEN 1 ELSE 0 END)",
+              "tags": "AGG"
+            },
+            {
+              "name": "missing_coordinate_restaurants",
+              "type": "SUM(CASE WHEN r.latitude IS NULL OR r.longitude IS NULL THEN 1 ELSE 0 END)",
+              "tags": "AGG"
+            },
+            {
+              "name": "rated_restaurants",
+              "type": "SUM(CASE WHEN r.rating IS NOT NULL THEN 1 ELSE 0 END)",
+              "tags": "AGG"
+            }
+          ],
           "inputs": [
             "cities",
             "countries",
@@ -2453,7 +3341,7 @@ const GRAPH_DATA = {
           "files": [
             {
               "path": "sql/002_create_gold_views.sql",
-              "summary": "SQL View \u2022 sql/002_create_gold_views.sql"
+              "summary": "SQL View \u2022 6 cols"
             }
           ]
         }
@@ -8793,7 +9681,49 @@ const state = {
 let currentPos = new Map();
 let currentEdgeEls = [];
 let nodeDrag = null;
-let suppressNextCanvasClick = false;
+let suppressNextNodeClick = false;
+const navHistory = [{ viewId: "production", selectedId: "img_backend" }];
+let navIndex = 0;
+
+function recordNavigation(viewId, selectedId) {
+  const cur = navHistory[navIndex];
+  if (cur && cur.viewId === viewId && cur.selectedId === selectedId) return;
+  navHistory.splice(navIndex + 1);
+  navHistory.push({ viewId, selectedId });
+  navIndex = navHistory.length - 1;
+}
+
+function orderedNodes(nodes) {
+  return nodes.slice().sort((a, b) => {
+    const colDiff = (a.col ?? 0) - (b.col ?? 0);
+    if (colDiff !== 0) return colDiff;
+    return String(a.label).localeCompare(String(b.label));
+  });
+}
+
+function updateNavButtons(nodes) {
+  document.getElementById("histBack").disabled = navIndex <= 0;
+  document.getElementById("histFwd").disabled = navIndex >= navHistory.length - 1;
+  const seq = orderedNodes(nodes);
+  const idx = seq.findIndex(n => n.id === state.selectedId);
+  document.getElementById("stepPrev").disabled = seq.length <= 1 || idx <= 0;
+  document.getElementById("stepNext").disabled = seq.length <= 1 || idx < 0 || idx >= seq.length - 1;
+}
+
+function selectNode(nodeId, { record = true, fit = false } = {}) {
+  state.selectedId = nodeId;
+  if (record) recordNavigation(state.viewId, state.selectedId);
+  renderAll(fit);
+}
+
+function stepPipeline(delta) {
+  const { nodes } = filteredGraph(currentView());
+  const seq = orderedNodes(nodes);
+  if (!seq.length) return;
+  const idx = seq.findIndex(n => n.id === state.selectedId);
+  const nextIdx = idx < 0 ? 0 : Math.min(seq.length - 1, Math.max(0, idx + delta));
+  selectNode(seq[nextIdx].id, { record: true, fit: false });
+}
 
 const NODE_W = 216;
 const NODE_H = 62;
@@ -8899,13 +9829,14 @@ function renderTabs() {
   }
 }
 
-function switchView(viewId, selectNodeId = null) {
+function switchView(viewId, selectNodeId = null, record = true) {
   state.viewId = viewId;
   state.lineageMode = "all";
   updateModeButtons();
   const view = currentView();
   const { nodes } = filteredGraph(view);
   state.selectedId = selectNodeId || (nodes[0] ? nodes[0].id : null);
+  if (record) recordNavigation(state.viewId, state.selectedId);
   document.getElementById("imageFilters").classList.toggle("visible", viewId === "code_ast");
   renderAll(true);
 }
@@ -8938,8 +9869,7 @@ function renderTree(nodes) {
       row.className = "tree-item" + (item.id === state.selectedId ? " selected" : "");
       row.innerHTML = `<span class="dot-badge" style="background:${style.color}"></span><span>${escapeHtml(item.label)}</span>`;
       row.onclick = () => {
-        state.selectedId = item.id;
-        renderAll(false);
+        selectNode(item.id, { record: true, fit: false });
       };
       wrap.appendChild(row);
     }
@@ -9043,12 +9973,11 @@ function renderGraph(nodes, edges, fitAfter) {
     });
     g.onclick = (ev) => {
       ev.stopPropagation();
-      if (suppressNextCanvasClick) {
-        suppressNextCanvasClick = false;
+      if (suppressNextNodeClick) {
+        suppressNextNodeClick = false;
         return;
       }
-      state.selectedId = n.id;
-      renderAll(false);
+      selectNode(n.id, { record: true, fit: false });
     };
 
     const rect = document.createElementNS(svgNS, "rect");
@@ -9115,19 +10044,36 @@ function applyTransform() {
   );
 }
 
+function renderSchemaTag(tag) {
+  const t = tag.trim();
+  let cls = "schema-tag";
+  if (t === "PK") cls += " pk";
+  else if (t.startsWith("FK")) cls += " fk";
+  else if (t === "SPATIAL") cls += " spatial";
+  else if (t === "AGG") cls += " agg";
+  return `<span class="${cls}">${escapeHtml(t)}</span>`;
+}
+
 function renderInspector(nodes, edges) {
   const panel = document.getElementById("inspector");
   const node = nodes.find(n => n.id === state.selectedId);
   if (!node) {
-    panel.innerHTML = `<div class="insp-empty">Click any node in the DAG to inspect its Junior Guide, inputs/outputs, upstream/downstream lineage, and live repository files.</div>`;
+    panel.innerHTML = `<div class="insp-empty">Click any node in the DAG to inspect its architecture overview, schema, upstream/downstream lineage, and synced repository files.</div>`;
     return;
   }
 
+  const seq = orderedNodes(nodes);
+  const seqIdx = seq.findIndex(n => n.id === node.id);
   const style = KIND_STYLE[node.kind] || KIND_STYLE.infra;
   const directUp = edges.filter(e => e.to === node.id).map(e => nodes.find(n => n.id === e.from)).filter(Boolean);
   const directDown = edges.filter(e => e.from === node.id).map(e => nodes.find(n => n.id === e.to)).filter(Boolean);
 
   let html = `
+    <div class="step-bar">
+      <button class="btn" id="inspPrev" ${seqIdx <= 0 ? "disabled" : ""}>◀ Prev</button>
+      <span class="step-counter">${seqIdx + 1} / ${seq.length}</span>
+      <button class="btn" id="inspNext" ${seqIdx >= seq.length - 1 ? "disabled" : ""}>Next ▶</button>
+    </div>
     <span class="insp-badge" style="color:${style.color};background:${style.bg}">${escapeHtml(style.label)}</span>
     <div class="insp-title">${escapeHtml(node.label)}</div>
     <div class="insp-sub">${escapeHtml(node.subtitle)}</div>
@@ -9136,6 +10082,35 @@ function renderInspector(nodes, edges) {
 
   if (node.drilldown) {
     html += `<button class="drill-btn" id="drillBtn">${escapeHtml(node.drilldownLabel || "Drill down →")}</button>`;
+  }
+
+  if (node.schema && node.schema.length) {
+    const isView = node.kind === "gold_view";
+    html += `
+      <div class="insp-section">
+        <h3>${isView ? "View Schema" : "Table Schema"} (${node.schema.length} columns)</h3>
+        <div class="schema-table-wrap">
+          <table class="schema-table">
+            <thead>
+              <tr>
+                <th>Column</th>
+                <th>${isView ? "Source / Expression" : "Type"}</th>
+                <th>Keys</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${node.schema.map(col => `
+                <tr>
+                  <td class="schema-col">${escapeHtml(col.name)}</td>
+                  <td class="schema-type">${escapeHtml(col.type)}</td>
+                  <td>${(col.tags || "").split(",").filter(Boolean).map(renderSchemaTag).join("")}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
   }
 
   if (node.dockerfile && node.dockerfile.exists) {
@@ -9220,14 +10195,18 @@ function renderInspector(nodes, edges) {
 
   panel.innerHTML = html;
 
+  const inspPrev = document.getElementById("inspPrev");
+  const inspNext = document.getElementById("inspNext");
+  if (inspPrev) inspPrev.onclick = () => stepPipeline(-1);
+  if (inspNext) inspNext.onclick = () => stepPipeline(1);
+
   const drillBtn = document.getElementById("drillBtn");
   if (drillBtn && node.drilldown) {
     drillBtn.onclick = () => switchView(node.drilldown);
   }
   panel.querySelectorAll("[data-jump]").forEach(btn => {
     btn.onclick = () => {
-      state.selectedId = btn.getAttribute("data-jump");
-      renderAll(false);
+      selectNode(btn.getAttribute("data-jump"), { record: true, fit: false });
     };
   });
 }
@@ -9248,6 +10227,7 @@ function renderAll(fitAfter = false) {
   renderTree(nodes);
   renderGraph(nodes, edges, fitAfter);
   renderInspector(nodes, edges);
+  updateNavButtons(nodes);
 }
 
 const canvasWrap = document.getElementById("canvasWrap");
@@ -9295,20 +10275,38 @@ window.addEventListener("mousemove", (e) => {
 window.addEventListener("mouseup", () => {
   if (nodeDrag) {
     nodeDrag.el.classList.remove("dragging");
-    if (nodeDrag.moved) suppressNextCanvasClick = true;
+    if (nodeDrag.moved) suppressNextNodeClick = true;
     nodeDrag = null;
   }
   dragging = false;
 });
 
-window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    state.selectedId = null;
-    state.lineageMode = "all";
-    updateModeButtons();
-    renderAll(false);
+document.getElementById("histBack").onclick = () => {
+  if (navIndex <= 0) return;
+  navIndex -= 1;
+  const entry = navHistory[navIndex];
+  const viewChanged = entry.viewId !== state.viewId;
+  if (viewChanged) {
+    switchView(entry.viewId, entry.selectedId, false);
+  } else {
+    selectNode(entry.selectedId, { record: false, fit: false });
   }
-});
+};
+
+document.getElementById("histFwd").onclick = () => {
+  if (navIndex >= navHistory.length - 1) return;
+  navIndex += 1;
+  const entry = navHistory[navIndex];
+  const viewChanged = entry.viewId !== state.viewId;
+  if (viewChanged) {
+    switchView(entry.viewId, entry.selectedId, false);
+  } else {
+    selectNode(entry.selectedId, { record: false, fit: false });
+  }
+};
+
+document.getElementById("stepPrev").onclick = () => stepPipeline(-1);
+document.getElementById("stepNext").onclick = () => stepPipeline(1);
 
 canvasWrap.addEventListener("wheel", (e) => {
   e.preventDefault();
@@ -9322,15 +10320,6 @@ canvasWrap.addEventListener("wheel", (e) => {
   state.scale = nextScale;
   applyTransform();
 }, { passive: false });
-
-document.getElementById("dag").addEventListener("click", () => {
-  if (suppressNextCanvasClick) {
-    suppressNextCanvasClick = false;
-    return;
-  }
-  state.selectedId = null;
-  renderAll(false);
-});
 
 document.getElementById("zoomIn").onclick = () => {
   state.scale = Math.min(2.2, state.scale * 1.18);

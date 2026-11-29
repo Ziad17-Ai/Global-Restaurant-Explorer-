@@ -1,8 +1,9 @@
 """Generate a self-contained, dbt-inspired interactive HTML architecture DAG.
 
-Scans the live repository (Python AST imports, SQL tables/views, Dockerfiles,
-config, and CI/CD workflows) and combines that auto-synced metadata with
-junior-friendly architectural guides to emit ``docs/architecture-explorer.html``.
+Scans the live repository (Python AST imports, SQL tables/views and schemas,
+Dockerfiles, config, and CI/CD workflows) and combines that auto-synced
+metadata with architectural documentation to emit
+``docs/architecture-explorer.html``.
 
 Re-run whenever files are added, edited, or moved:
     python scripts/generate_architecture_dag.py
@@ -59,13 +60,14 @@ class ModuleInfo:
 
 @dataclass
 class SqlEntityInfo:
-    """Auto-discovered metadata for a SQL table or Gold view."""
+    """Auto-discovered metadata and column schema for a SQL table or view."""
 
     name: str
     kind: str  # "operational", "silver", "gold_table", "gold_view"
     source_file: str
     upstream: list[str] = field(default_factory=list)
     columns_count: int = 0
+    schema: list[dict[str, str]] = field(default_factory=list)
 
 
 def _infer_layer(rel_path: Path, image: str) -> str:
@@ -190,8 +192,145 @@ def scan_python_modules(repo_root: Path) -> list[ModuleInfo]:
     return modules
 
 
+def _split_top_level_commas(sql_clause: str) -> list[str]:
+    """Split a SQL SELECT or column list on top-level commas outside parens."""
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    in_single = False
+    for ch in sql_clause:
+        if ch == "'":
+            in_single = not in_single
+        elif not in_single:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth = max(0, depth - 1)
+            elif ch == "," and depth == 0:
+                item = "".join(buf).strip()
+                if item:
+                    parts.append(item)
+                buf = []
+                continue
+        buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _parse_table_schema(body: str) -> list[dict[str, str]]:
+    """Extract column names, SQL types, nullability, and key constraints."""
+    pk_cols: set[str] = set()
+    unique_cols: set[str] = set()
+    spatial_cols: set[str] = set()
+    fk_targets: dict[str, str] = {}
+
+    for pk_match in re.finditer(
+        r"PRIMARY\s+KEY\s*\(([^)]+)\)", body, flags=re.IGNORECASE
+    ):
+        for col in pk_match.group(1).split(","):
+            pk_cols.add(col.strip(" `"))
+    for uq_match in re.finditer(
+        r"UNIQUE\s+(?:KEY|INDEX)\s+\w+\s*\(([^)]+)\)", body, flags=re.IGNORECASE
+    ):
+        for col in uq_match.group(1).split(","):
+            unique_cols.add(col.strip(" `"))
+    for sp_match in re.finditer(
+        r"SPATIAL\s+(?:KEY|INDEX)\s+\w+\s*\(([^)]+)\)", body, flags=re.IGNORECASE
+    ):
+        for col in sp_match.group(1).split(","):
+            spatial_cols.add(col.strip(" `"))
+    for fk_match in re.finditer(
+        r"FOREIGN\s+KEY\s*\(`?(\w+)`?\)\s*REFERENCES\s+`?(\w+)`?",
+        body,
+        flags=re.IGNORECASE,
+    ):
+        fk_targets[fk_match.group(1)] = fk_match.group(2)
+
+    columns: list[dict[str, str]] = []
+    constraint_prefix = re.compile(
+        r"^(PRIMARY|UNIQUE|KEY|INDEX|SPATIAL|FULLTEXT|CONSTRAINT|FOREIGN|CHECK)\b",
+        re.IGNORECASE,
+    )
+    for raw_line in body.splitlines():
+        line = raw_line.strip().rstrip(",")
+        if not line or line.startswith("--") or constraint_prefix.match(line):
+            continue
+        col_match = re.match(r"^`?(\w+)`?\s+(.+)$", line)
+        if not col_match:
+            continue
+        col_name = col_match.group(1)
+        rest = col_match.group(2).strip()
+        type_match = re.match(
+            r"^([A-Z]+(?:\s*\([^)]*\))?(?:\s+UNSIGNED)?(?:\s+SRID\s+\d+)?)",
+            rest,
+            flags=re.IGNORECASE,
+        )
+        col_type = type_match.group(1).strip() if type_match else rest.split()[0]
+
+        tags: list[str] = []
+        if col_name in pk_cols:
+            tags.append("PK")
+        if col_name in fk_targets:
+            tags.append(f"FK -> {fk_targets[col_name]}")
+        if col_name in unique_cols:
+            tags.append("UNIQUE")
+        if col_name in spatial_cols:
+            tags.append("SPATIAL")
+        if re.search(r"\bNOT\s+NULL\b", rest, flags=re.IGNORECASE):
+            tags.append("NOT NULL")
+        elif re.search(r"\bNULL\b", rest, flags=re.IGNORECASE):
+            tags.append("NULL")
+        if re.search(r"\bAUTO_INCREMENT\b", rest, flags=re.IGNORECASE):
+            tags.append("AUTO_INC")
+
+        columns.append(
+            {
+                "name": col_name,
+                "type": col_type,
+                "tags": ", ".join(tags),
+            }
+        )
+    return columns
+
+
+def _parse_view_schema(view_body: str) -> list[dict[str, str]]:
+    """Extract output column names and expressions from a Gold SQL view."""
+    select_match = re.search(
+        r"\bSELECT\b(.*?)\bFROM\b", view_body, flags=re.IGNORECASE | re.DOTALL
+    )
+    if not select_match:
+        return []
+    columns: list[dict[str, str]] = []
+    for expr_raw in _split_top_level_commas(select_match.group(1)):
+        expr = " ".join(expr_raw.split())
+        alias_match = re.search(r"\bAS\s+`?(\w+)`?$", expr, flags=re.IGNORECASE)
+        if alias_match:
+            col_name = alias_match.group(1)
+            source_expr = expr[: alias_match.start()].strip()
+        else:
+            col_name = expr.split(".")[-1].strip(" `")
+            source_expr = expr
+        is_agg = bool(
+            re.search(
+                r"\b(COUNT|SUM|AVG|MIN|MAX|GROUP_CONCAT|ROUND|COALESCE)\s*\(",
+                source_expr,
+                flags=re.IGNORECASE,
+            )
+        )
+        columns.append(
+            {
+                "name": col_name,
+                "type": source_expr,
+                "tags": "AGG" if is_agg else "VIEW COL",
+            }
+        )
+    return columns
+
+
 def scan_sql_lineage(repo_root: Path) -> list[SqlEntityInfo]:
-    """Extract tables, foreign-key lineage, and Gold view lineage from sql/."""
+    """Extract tables, foreign-key lineage, Gold views, and column schemas."""
     entities: list[SqlEntityInfo] = []
     operational_tables = {
         "source_metadata",
@@ -212,18 +351,7 @@ def scan_sql_lineage(repo_root: Path) -> list[SqlEntityInfo]:
             name = match.group(1)
             body = match.group(2)
             fks = sorted({fk for fk in fk_pattern.findall(body) if fk != name})
-            col_lines = [
-                line.strip()
-                for line in body.splitlines()
-                if line.strip()
-                and not line.strip().startswith("--")
-                and not re.match(
-                    r"^(PRIMARY|UNIQUE|KEY|INDEX|SPATIAL|FULLTEXT|"
-                    r"CONSTRAINT|FOREIGN)\b",
-                    line.strip(),
-                    re.IGNORECASE,
-                )
-            ]
+            schema = _parse_table_schema(body)
             if name == "gold_map_points":
                 kind = "gold_table"
                 fks = sorted(
@@ -247,7 +375,8 @@ def scan_sql_lineage(repo_root: Path) -> list[SqlEntityInfo]:
                     kind=kind,
                     source_file="sql/001_create_tables.sql",
                     upstream=fks,
-                    columns_count=len(col_lines),
+                    columns_count=len(schema),
+                    schema=schema,
                 )
             )
 
@@ -267,12 +396,15 @@ def scan_sql_lineage(repo_root: Path) -> list[SqlEntityInfo]:
             refs = sorted(
                 {ref for ref in ref_pattern.findall(body) if ref in known_tables}
             )
+            schema = _parse_view_schema(body)
             entities.append(
                 SqlEntityInfo(
                     name=name,
                     kind="gold_view",
                     source_file="sql/002_create_gold_views.sql",
                     upstream=refs,
+                    columns_count=len(schema),
+                    schema=schema,
                 )
             )
 
@@ -586,8 +718,8 @@ def build_production_view(
             "group": "Consumers",
             "col": 5,
             "summary": (
-                "Diners, analysts, and team members exploring global restaurants, "
-                "interactive maps, natural-language search, destination guides, "
+                "Diners, analysts, and stakeholders exploring global restaurants, "
+                "interactive maps, natural-language search, destination profiles, "
                 "and pipeline freshness telemetry."
             ),
             "inputs": ["HTTPS to Azure Container Apps Ingress (:8501)"],
@@ -769,7 +901,7 @@ def build_etl_sql_view(
     for ent in sql_entities:
         node_id = f"sql_{ent.name}"
         subtitle = (
-            f"SQL View • {ent.source_file}"
+            f"SQL View • {ent.columns_count} cols"
             if ent.kind == "gold_view"
             else f"{ent.columns_count} cols • {ent.source_file}"
         )
@@ -785,6 +917,7 @@ def build_etl_sql_view(
                     ent.name,
                     f"Auto-discovered SQL {ent.kind} from {ent.source_file}.",
                 ),
+                "schema": ent.schema,
                 "inputs": ent.upstream or ["Seeded / loaded by Silver upsert"],
                 "outputs": (
                     ["Queried read-only by FastAPI repositories"]
