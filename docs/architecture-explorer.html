@@ -294,7 +294,8 @@
   }
   .edge-label.dim { opacity: 0.15; }
 
-  .node-g { cursor: pointer; transition: opacity 0.18s; }
+  .node-g { cursor: grab; transition: opacity 0.18s; }
+  .node-g.dragging { cursor: grabbing; }
   .node-g.dim { opacity: 0.22; }
   .node-rect {
     rx: 10; ry: 10;
@@ -473,6 +474,7 @@
         <button class="btn" id="zoomIn" title="Zoom in">+</button>
         <button class="btn" id="zoomOut" title="Zoom out">-</button>
         <button class="btn" id="fitBtn" title="Fit to screen">Fit</button>
+        <button class="btn" id="resetLayoutBtn" title="Reset dragged node positions">Reset</button>
       </div>
     </div>
 
@@ -495,7 +497,7 @@
       <span><i class="dot-badge" style="background:var(--accent)"></i> Selected</span>
       <span><i class="dot-badge" style="background:var(--upstream)"></i> Upstream (+node)</span>
       <span><i class="dot-badge" style="background:var(--downstream)"></i> Downstream (node+)</span>
-      <span>Scroll to zoom • Drag canvas to pan • Esc clears selection</span>
+      <span>Drag nodes to arrange • Drag canvas to pan • Scroll to zoom • Esc clears</span>
     </div>
   </main>
 
@@ -513,7 +515,7 @@
 
 <script>
 const GRAPH_DATA = {
-  "generated_at": "2026-11-29 04:09 UTC",
+  "generated_at": "2026-11-29 04:14 UTC",
   "stats": {
     "docker_images": 3,
     "python_modules": 65,
@@ -8785,7 +8787,13 @@ const state = {
   tx: 40,
   ty: 80,
   scale: 1,
+  customPos: {},
 };
+
+let currentPos = new Map();
+let currentEdgeEls = [];
+let nodeDrag = null;
+let suppressNextCanvasClick = false;
 
 const NODE_W = 216;
 const NODE_H = 62;
@@ -8851,10 +8859,24 @@ function layoutNodes(nodes) {
     const colH = colNodes.length * ROW_GAP;
     const startY = (totalH - colH) / 2;
     colNodes.forEach((n, ri) => {
-      pos.set(n.id, { x: ci * COL_GAP, y: startY + ri * ROW_GAP });
+      const saved = state.customPos[state.viewId]?.[n.id];
+      pos.set(n.id, saved ? { x: saved.x, y: saved.y } : { x: ci * COL_GAP, y: startY + ri * ROW_GAP });
     });
   });
   return pos;
+}
+
+function edgeCurve(a, b) {
+  const x1 = a.x + NODE_W;
+  const y1 = a.y + NODE_H / 2;
+  const x2 = b.x;
+  const y2 = b.y + NODE_H / 2;
+  const dx = Math.max(48, Math.abs(x2 - x1) * 0.45);
+  return {
+    d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+    mx: (x1 + x2) / 2,
+    my: (y1 + y2) / 2 - 5,
+  };
 }
 
 function escapeHtml(str) {
@@ -8945,18 +8967,15 @@ function renderGraph(nodes, edges, fitAfter) {
   const visibleEdges = edges.filter(e => visIds.has(e.from) && visIds.has(e.to));
 
   const pos = layoutNodes(visibleNodes);
+  currentPos = pos;
+  currentEdgeEls = [];
   const svgNS = "http://www.w3.org/2000/svg";
 
   for (const e of visibleEdges) {
     const a = pos.get(e.from);
     const b = pos.get(e.to);
     if (!a || !b) continue;
-    const x1 = a.x + NODE_W;
-    const y1 = a.y + NODE_H / 2;
-    const x2 = b.x;
-    const y2 = b.y + NODE_H / 2;
-    const dx = Math.max(48, Math.abs(x2 - x1) * 0.45);
-    const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    const curve = edgeCurve(a, b);
 
     const isUp = Boolean(
       state.selectedId &&
@@ -8975,19 +8994,21 @@ function renderGraph(nodes, edges, fitAfter) {
     else if (isDown) cls += " downstream";
     else if (isDim) cls += " dim";
     path.setAttribute("class", cls);
-    path.setAttribute("d", d);
+    path.setAttribute("d", curve.d);
     path.setAttribute("marker-end", isUp ? "url(#arrow-up)" : isDown ? "url(#arrow-down)" : "url(#arrow)");
     viewport.appendChild(path);
 
+    let lbl = null;
     if (e.label && visibleEdges.length <= 40) {
-      const lbl = document.createElementNS(svgNS, "text");
+      lbl = document.createElementNS(svgNS, "text");
       lbl.setAttribute("class", "edge-label" + (isDim ? " dim" : ""));
-      lbl.setAttribute("x", String((x1 + x2) / 2));
-      lbl.setAttribute("y", String((y1 + y2) / 2 - 5));
+      lbl.setAttribute("x", String(curve.mx));
+      lbl.setAttribute("y", String(curve.my));
       lbl.setAttribute("text-anchor", "middle");
       lbl.textContent = e.label;
       viewport.appendChild(lbl);
     }
+    currentEdgeEls.push({ from: e.from, to: e.to, path, lbl });
   }
 
   for (const n of visibleNodes) {
@@ -9007,8 +9028,25 @@ function renderGraph(nodes, edges, fitAfter) {
     else if (isDim) cls += " dim";
     g.setAttribute("class", cls);
     g.setAttribute("transform", `translate(${p.x}, ${p.y})`);
+    g.addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0) return;
+      ev.stopPropagation();
+      nodeDrag = {
+        id: n.id,
+        el: g,
+        startClientX: ev.clientX,
+        startClientY: ev.clientY,
+        origX: p.x,
+        origY: p.y,
+        moved: false,
+      };
+    });
     g.onclick = (ev) => {
       ev.stopPropagation();
+      if (suppressNextCanvasClick) {
+        suppressNextCanvasClick = false;
+        return;
+      }
       state.selectedId = n.id;
       renderAll(false);
     };
@@ -9222,12 +9260,46 @@ canvasWrap.addEventListener("mousedown", (e) => {
   dragStartY = e.clientY - state.ty;
 });
 window.addEventListener("mousemove", (e) => {
+  if (nodeDrag) {
+    const dxScreen = e.clientX - nodeDrag.startClientX;
+    const dyScreen = e.clientY - nodeDrag.startClientY;
+    if (!nodeDrag.moved && Math.hypot(dxScreen, dyScreen) < 4) return;
+    nodeDrag.moved = true;
+    nodeDrag.el.classList.add("dragging");
+    const nextX = nodeDrag.origX + dxScreen / state.scale;
+    const nextY = nodeDrag.origY + dyScreen / state.scale;
+    const updated = { x: nextX, y: nextY };
+    currentPos.set(nodeDrag.id, updated);
+    if (!state.customPos[state.viewId]) state.customPos[state.viewId] = {};
+    state.customPos[state.viewId][nodeDrag.id] = updated;
+    nodeDrag.el.setAttribute("transform", `translate(${nextX}, ${nextY})`);
+    for (const edge of currentEdgeEls) {
+      if (edge.from !== nodeDrag.id && edge.to !== nodeDrag.id) continue;
+      const a = currentPos.get(edge.from);
+      const b = currentPos.get(edge.to);
+      if (!a || !b) continue;
+      const curve = edgeCurve(a, b);
+      edge.path.setAttribute("d", curve.d);
+      if (edge.lbl) {
+        edge.lbl.setAttribute("x", String(curve.mx));
+        edge.lbl.setAttribute("y", String(curve.my));
+      }
+    }
+    return;
+  }
   if (!dragging) return;
   state.tx = e.clientX - dragStartX;
   state.ty = e.clientY - dragStartY;
   applyTransform();
 });
-window.addEventListener("mouseup", () => { dragging = false; });
+window.addEventListener("mouseup", () => {
+  if (nodeDrag) {
+    nodeDrag.el.classList.remove("dragging");
+    if (nodeDrag.moved) suppressNextCanvasClick = true;
+    nodeDrag = null;
+  }
+  dragging = false;
+});
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -9252,6 +9324,10 @@ canvasWrap.addEventListener("wheel", (e) => {
 }, { passive: false });
 
 document.getElementById("dag").addEventListener("click", () => {
+  if (suppressNextCanvasClick) {
+    suppressNextCanvasClick = false;
+    return;
+  }
   state.selectedId = null;
   renderAll(false);
 });
@@ -9265,6 +9341,10 @@ document.getElementById("zoomOut").onclick = () => {
   applyTransform();
 };
 document.getElementById("fitBtn").onclick = () => renderAll(true);
+document.getElementById("resetLayoutBtn").onclick = () => {
+  delete state.customPos[state.viewId];
+  renderAll(true);
+};
 
 document.getElementById("modeAll").onclick = () => { state.lineageMode = "all"; updateModeButtons(); renderAll(true); };
 document.getElementById("modeLineage").onclick = () => { state.lineageMode = "lineage"; updateModeButtons(); renderAll(true); };
